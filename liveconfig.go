@@ -88,6 +88,14 @@ type VentConfigDTO struct {
 	DutyCyclePercent *float64 `json:"dutyCyclePercent,omitempty"`
 }
 
+// FinalVentConfigDTO is a pointer in ConfigDTO so a config file saved
+// before the final vent existed keeps its defaults.
+type FinalVentConfigDTO struct {
+	IdlePeriodSec       int     `json:"idlePeriodSec"`
+	MainVentPressureBar float64 `json:"mainVentPressureBar"`
+	IdlePressureBar     float64 `json:"idlePressureBar"`
+}
+
 type VentFanConfigDTO struct {
 	OffDelayMs int `json:"offDelayMs"`
 }
@@ -184,13 +192,17 @@ type ConfigDTO struct {
 	Safety                      SafetyConfigDTO             `json:"safety"`
 	Tank                        TankConfigDTO               `json:"tank"`
 	Vent                        VentConfigDTO               `json:"vent"`
+	FinalVent                   *FinalVentConfigDTO         `json:"finalVent,omitempty"`
 	VentFan                     VentFanConfigDTO            `json:"ventFan"`
 	CoolingFan                  CoolingFanConfigDTO         `json:"coolingFan"`
 	CanModule                   CanModuleConfigDTO          `json:"canModule"`
 	TempModule                  TempModuleConfigDTO         `json:"tempModule"`
 	RelayModule                 RelayModuleConfigDTO        `json:"relayModule"`
 	DigitalInputModule          DigitalInputModuleConfigDTO `json:"digitalInputModule"`
-	FlowModule                  FlowModuleConfigDTO         `json:"flowModule"`
+	// LedModule is a pointer so a config file saved before the LEDs
+	// existed keeps the default LED wiring.
+	LedModule  *LedModuleConfigDTO `json:"ledModule,omitempty"`
+	FlowModule FlowModuleConfigDTO `json:"flowModule"`
 }
 
 // NozzleConfigDTO's Has700Bar is a pointer so a config file saved
@@ -334,6 +346,82 @@ func safetyFromDTO(base SafetyConfig, dto SafetyConfigDTO) (SafetyConfig, error)
 	return out, nil
 }
 
+// LedChannelConfigDTO names its LED (LedOutput.String) rather than
+// relying on list order, so the saved file stays readable.
+type LedChannelConfigDTO struct {
+	Led     string `json:"led"`
+	Enabled bool   `json:"enabled"`
+	Port    int    `json:"port"`
+}
+
+type LedModuleConfigDTO struct {
+	Chip        string                `json:"chip"`
+	LiveEnabled bool                  `json:"liveEnabled"`
+	Leds        []LedChannelConfigDTO `json:"leds"`
+}
+
+func ledModuleToDTO(c LedModuleConfig) *LedModuleConfigDTO {
+	dto := &LedModuleConfigDTO{Chip: c.Chip, LiveEnabled: c.LiveEnabled}
+	for _, l := range allLeds {
+		ch := c.Leds[l]
+		dto.Leds = append(dto.Leds, LedChannelConfigDTO{Led: l.String(), Enabled: ch.Enabled, Port: ch.Port})
+	}
+	return dto
+}
+
+// ledModuleFromDTO validates and merges the LED outputs' DTO. Each
+// assigned LED must use one of the board's digital output lines, and no
+// two LEDs may share one. An LED missing from the list keeps its
+// current setting.
+func ledModuleFromDTO(base LedModuleConfig, dto *LedModuleConfigDTO) (LedModuleConfig, error) {
+	if dto == nil {
+		return base, nil
+	}
+	if strings.TrimSpace(dto.Chip) == "" {
+		return base, fmt.Errorf("LED output GPIO chip path cannot be empty")
+	}
+	out := base
+	out.Chip = strings.TrimSpace(dto.Chip)
+	out.LiveEnabled = dto.LiveEnabled
+	seenLed := map[LedOutput]bool{}
+	for _, chDto := range dto.Leds {
+		l, ok := ParseLedOutput(chDto.Led)
+		if !ok {
+			return base, fmt.Errorf("unknown LED %q", chDto.Led)
+		}
+		if seenLed[l] {
+			return base, fmt.Errorf("LED %s is listed more than once", l)
+		}
+		seenLed[l] = true
+		ch := LedChannelConfig{Enabled: chDto.Enabled, Port: chDto.Port}
+		if ch.Enabled && !validDigitalOutputPorts[ch.Port] {
+			return base, fmt.Errorf("LED %s: GPIO%d is not a digital output line", l, ch.Port)
+		}
+		out.Leds[l] = ch
+	}
+	usedBy := map[int]LedOutput{}
+	for _, l := range allLeds {
+		ch := out.Leds[l]
+		if !ch.Enabled {
+			continue
+		}
+		if other, dup := usedBy[ch.Port]; dup {
+			return base, fmt.Errorf("LEDs %s and %s are both assigned to %s - each LED needs its own output", other, l, digitalOutputLabel(ch.Port))
+		}
+		usedBy[ch.Port] = l
+	}
+	return out, nil
+}
+
+func digitalOutputLabel(port int) string {
+	for _, c := range digitalOutputConnectors {
+		if c.Port == port {
+			return c.Label
+		}
+	}
+	return fmt.Sprintf("GPIO%d", port)
+}
+
 func digitalInputModuleToDTO(c DigitalInputModuleConfig) DigitalInputModuleConfigDTO {
 	dto := DigitalInputModuleConfigDTO{Chip: c.Chip, LiveEnabled: c.LiveEnabled}
 	for _, ch := range c.Channels {
@@ -380,13 +468,19 @@ func ToDTO(c Config) ConfigDTO {
 			NominalPressureBar: c.Tank.NominalPressureBar,
 			NominalTempC:       c.Tank.NominalTempC,
 		},
-		Vent:               ventToDTO(c.Vent),
+		Vent: ventToDTO(c.Vent),
+		FinalVent: &FinalVentConfigDTO{
+			IdlePeriodSec:       int(c.FinalVent.IdlePeriod / time.Second),
+			MainVentPressureBar: c.FinalVent.MainVentPressureBar,
+			IdlePressureBar:     c.FinalVent.IdlePressureBar,
+		},
 		VentFan:            VentFanConfigDTO{OffDelayMs: int(c.VentFan.OffDelay / time.Millisecond)},
 		CoolingFan:         CoolingFanConfigDTO{SetpointC: c.CoolingFan.SetpointC},
 		CanModule:          canModuleToDTO(c.CanModule),
 		TempModule:         tempModuleToDTO(c.TempModule),
 		RelayModule:        relayModuleToDTO(c.RelayModule),
 		DigitalInputModule: digitalInputModuleToDTO(c.DigitalInputModule),
+		LedModule:          ledModuleToDTO(c.LedModule),
 		FlowModule:         flowModuleToDTO(c.FlowModule),
 	}
 }
@@ -454,6 +548,17 @@ func FromDTO(base Config, dto ConfigDTO) (Config, error) {
 	if d := dto.Vent.DutyCyclePercent; d != nil && (*d <= 0 || *d > 100) {
 		return base, fmt.Errorf("vent duty cycle must be greater than 0 and at most 100%%")
 	}
+	if fv := dto.FinalVent; fv != nil {
+		if fv.IdlePeriodSec < 0 {
+			return base, fmt.Errorf("final vent idle period cannot be negative")
+		}
+		if fv.IdlePressureBar < 0 {
+			return base, fmt.Errorf("idle pressure cannot be negative")
+		}
+		if fv.MainVentPressureBar <= fv.IdlePressureBar {
+			return base, fmt.Errorf("main vent pressure must be above the idle pressure")
+		}
+	}
 	if dto.VentFan.OffDelayMs < 0 {
 		return base, fmt.Errorf("vent fan off delay cannot be negative")
 	}
@@ -503,6 +608,13 @@ func FromDTO(base Config, dto ConfigDTO) (Config, error) {
 	if d := dto.Vent.DutyCyclePercent; d != nil {
 		out.Vent.DutyCyclePercent = *d
 	}
+	if fv := dto.FinalVent; fv != nil {
+		out.FinalVent = FinalVentConfig{
+			IdlePeriod:          time.Duration(fv.IdlePeriodSec) * time.Second,
+			MainVentPressureBar: fv.MainVentPressureBar,
+			IdlePressureBar:     fv.IdlePressureBar,
+		}
+	}
 	out.VentFan.OffDelay = time.Duration(dto.VentFan.OffDelayMs) * time.Millisecond
 	out.CoolingFan.SetpointC = dto.CoolingFan.SetpointC
 
@@ -529,6 +641,12 @@ func FromDTO(base Config, dto ConfigDTO) (Config, error) {
 		return base, err
 	}
 	out.DigitalInputModule = digitalInputCfg
+
+	ledCfg, err := ledModuleFromDTO(base.LedModule, dto.LedModule)
+	if err != nil {
+		return base, err
+	}
+	out.LedModule = ledCfg
 
 	flowCfg, err := flowModuleFromDTO(base.FlowModule, dto.FlowModule)
 	if err != nil {

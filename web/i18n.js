@@ -70,6 +70,7 @@ const I18N = {
     common_open: "OPEN", common_closed: "Closed", common_live: "LIVE", common_live_fault: "LIVE (fault)",
     common_simulation: "SIMULATION", common_up: "UP", common_down: "DOWN",
     phase_idle: "Idle", phase_filling: "Filling", phase_venting: "Venting",
+    phase_depressurising: "Final vent",
     phase_complete: "Complete", phase_fault: "Fault",
 
     manual_page_title: "Manual Piston Control", manual_mode_label: "Manual Control",
@@ -104,6 +105,7 @@ const I18N = {
     diag_valve_pump1: "Pump 1", diag_valve_pump2: "Pump 2",
     diag_valve_vent_fan: "Vent Fan", diag_valve_cooling_fan: "Cooling Fan",
     diag_valve_h2_input: "Hydrogen Input", diag_valve_h2_out700: "700 Bar Output", diag_valve_h2_out350: "350 Bar Output",
+    led_h2_inlet: "LED: H2 Inlet Active", led_350_active: "LED: 350Bar Active", led_700_active: "LED: 700Bar Active", led_vent_active: "LED: Vent Active", admin_leds_title: "Status LEDs (digital outputs)", admin_leds_hint: "Pick the digital output each indicator LED is wired to. Each LED needs its own output.", admin_led: "LED", admin_digital_output: "Output", admin_leds_duplicate: "Each status LED must be assigned to a different output - fix the outlined LEDs before saving.",
 
     admin_page_title: "Admin / Configuration", admin_back_dashboard: "Back to dashboard",
     admin_system_branding: "System Branding",
@@ -127,6 +129,7 @@ const I18N = {
     admin_tank_volume: "Tank bank volume", admin_tank_nominal_pressure: "Tank nominal pressure",
     admin_tank_nominal_temp: "Tank nominal temp", admin_vent_duration: "Vent duration (700 bar completion)",
     admin_vent_duration_pulsed: "700 bar vent pulse duration (after each fill)", admin_vent_period: "Vent pulse period", admin_vent_duty: "Vent duty cycle", admin_vent_hint: "Only on systems with the 700 bar option: after every completed fill all three hydrogen valves close, then the 700 bar vent is pulsed open for the duty cycle share of each period, for the total duration. 100% holds it open; 0 ms duration skips venting. Pulse edges follow the control loop poll period.",
+    admin_final_vent_idle: "Idle period before final vent", admin_main_vent_pressure: "Main Vent Pressure", admin_idle_pressure: "Idle Pressure", admin_final_vent_hint: "700 bar systems only: once the line has sat idle this long after a fill's vent, with no use of the customer or operator screens, the final vent opens the 700 bar output and pulses the vent (period and duty cycle above). At 350 bar or less the 350 bar output opens too; at the Main Vent Pressure the vent is held fully open; below the Idle Pressure the vent and all three hydrogen valves close.", admin_flow_mass_note: "'Hydrogen mass measurement' must be enabled above to show flow data on the user screen",
     admin_homing_duration: "Homing duration (startup)",
     admin_cooling_ventilation: "Cooling / Ventilation",
     admin_vent_fan_off_delay: "Vent fan off delay",
@@ -203,7 +206,6 @@ const I18N = {
     admin_failed_can_status: "Failed to load CAN status:", admin_failed_temp_status: "Failed to load temperature status:",
     admin_failed_digital_status: "Failed to load digital input status:",
     admin_flow_sensor_title: "Hydrogen Mass Flow Meter",
-    admin_flow_sensor_hint: "Only takes effect while \"Hydrogen mass measurement\" (System Branding, above) is also enabled.",
     admin_flow_sensor_type: "Flow sensor", opt_flow_sensor_none: "None", opt_flow_sensor_aalborg: "Aalborg XFM",
     admin_flow_port: "Serial port", admin_flow_baud: "Baud rate",
     admin_flow_use_rs485: "Use RS-485 (multidrop) framing", admin_flow_address: "RS-485 address", admin_flow_unit: "Unit",
@@ -267,6 +269,7 @@ const I18N = {
     common_live_fault: "EN VIVO (fallo)", common_simulation: "SIMULACIÓN",
     common_up: "SUBIDA", common_down: "BAJADA",
     phase_idle: "Inactivo", phase_filling: "Llenando", phase_venting: "Purgando",
+    phase_depressurising: "Purga final",
     phase_complete: "Completo", phase_fault: "Fallo",
 
     diag_page_title: "Diagnóstico en vivo", diag_valves: "Válvulas/Relés", diag_sensors: "Sensores",
@@ -285,6 +288,7 @@ const I18N = {
     diag_valve_pump1: "Bomba 1", diag_valve_pump2: "Bomba 2",
     diag_valve_vent_fan: "Ventilador de extracción", diag_valve_cooling_fan: "Ventilador de refrigeración",
     diag_valve_h2_input: "Entrada de hidrógeno", diag_valve_h2_out700: "Salida 700 bar", diag_valve_h2_out350: "Salida 350 bar",
+    led_h2_inlet: "LED: Entrada H2 activa", led_350_active: "LED: 350 bar activo", led_700_active: "LED: 700 bar activo", led_vent_active: "LED: Purga activa", admin_leds_title: "LED de estado (salidas digitales)", admin_leds_hint: "Elija la salida digital a la que está conectado cada LED indicador. Cada LED necesita su propia salida.", admin_led: "LED", admin_digital_output: "Salida", admin_leds_duplicate: "Cada LED de estado debe asignarse a una salida distinta; corrija los LED resaltados antes de guardar.",
 
     admin_page_title: "Admin / Configuración", admin_back_dashboard: "Volver al panel",
     admin_system_branding: "Identidad del sistema",
@@ -309,6 +313,7 @@ const I18N = {
     admin_tank_nominal_temp: "Temperatura nominal del depósito",
     admin_vent_duration: "Duración de purga (finalización a 700 bar)",
     admin_vent_duration_pulsed: "Duración de pulsos de purga de 700 bar (tras cada llenado)", admin_vent_period: "Periodo de pulso de purga", admin_vent_duty: "Ciclo de trabajo de purga", admin_vent_hint: "Solo en sistemas con opción de 700 bar: tras cada llenado completado se cierran las tres válvulas de hidrógeno y la purga de 700 bar se abre durante la fracción del periodo indicada por el ciclo de trabajo, durante la duración total. 100% la mantiene abierta; 0 ms omite la purga. Los flancos siguen el periodo del lazo de control.",
+    admin_final_vent_idle: "Periodo de inactividad antes de la purga final", admin_main_vent_pressure: "Presión de purga principal", admin_idle_pressure: "Presión de reposo", admin_final_vent_hint: "Solo sistemas de 700 bar: cuando la línea lleva este tiempo inactiva tras la purga de un llenado, sin uso de las pantallas de cliente u operador, la purga final abre la salida de 700 bar y pulsa la purga (periodo y ciclo de trabajo de arriba). A 350 bar o menos se abre también la salida de 350 bar; a la presión de purga principal la purga queda totalmente abierta; por debajo de la presión de reposo se cierran la purga y las tres válvulas de hidrógeno.", admin_flow_mass_note: "'Medición de masa de hidrógeno' debe estar activada arriba para mostrar los datos de caudal en la pantalla de usuario",
     admin_homing_duration: "Duración de puesta en referencia (arranque)",
     admin_cooling_ventilation: "Refrigeración / Ventilación",
     admin_vent_fan_off_delay: "Retardo de apagado del ventilador de extracción",
@@ -384,7 +389,6 @@ const I18N = {
     admin_failed_can_status: "Error al cargar el estado CAN:", admin_failed_temp_status: "Error al cargar el estado de temperatura:",
     admin_failed_digital_status: "Error al cargar el estado de entradas digitales:",
     admin_flow_sensor_title: "Medidor de Flujo Másico de Hidrógeno",
-    admin_flow_sensor_hint: "Solo tiene efecto mientras \"Medición de masa de hidrógeno\" (Identidad del sistema, arriba) también esté activada.",
     admin_flow_sensor_type: "Sensor de flujo", opt_flow_sensor_none: "Ninguno", opt_flow_sensor_aalborg: "Aalborg XFM",
     admin_flow_port: "Puerto serie", admin_flow_baud: "Velocidad en baudios",
     admin_flow_use_rs485: "Usar tramas RS-485 (multipunto)", admin_flow_address: "Dirección RS-485", admin_flow_unit: "Unidad",
@@ -477,6 +481,7 @@ const I18N = {
     common_live_fault: "EN DIRECT (défaut)", common_simulation: "SIMULATION",
     common_up: "MONTÉE", common_down: "DESCENTE",
     phase_idle: "Inactif", phase_filling: "Remplissage", phase_venting: "Évacuation",
+    phase_depressurising: "Évent final",
     phase_complete: "Terminé", phase_fault: "Défaut",
 
     diag_page_title: "Diagnostic en direct", diag_valves: "Vannes/Relais", diag_sensors: "Capteurs",
@@ -495,6 +500,7 @@ const I18N = {
     diag_valve_pump1: "Pompe 1", diag_valve_pump2: "Pompe 2",
     diag_valve_vent_fan: "Ventilateur d'extraction", diag_valve_cooling_fan: "Ventilateur de refroidissement",
     diag_valve_h2_input: "Entrée hydrogène", diag_valve_h2_out700: "Sortie 700 bar", diag_valve_h2_out350: "Sortie 350 bar",
+    led_h2_inlet: "LED : Entrée H2 active", led_350_active: "LED : 350 bar actif", led_700_active: "LED : 700 bar actif", led_vent_active: "LED : Évent actif", admin_leds_title: "LED d'état (sorties numériques)", admin_leds_hint: "Choisissez la sortie numérique à laquelle chaque LED est raccordée. Chaque LED a besoin de sa propre sortie.", admin_led: "LED", admin_digital_output: "Sortie", admin_leds_duplicate: "Chaque LED d'état doit être affectée à une sortie différente - corrigez les LED encadrées avant d'enregistrer.",
 
     admin_page_title: "Admin / Configuration", admin_back_dashboard: "Retour au tableau de bord",
     admin_system_branding: "Identité du système",
@@ -519,6 +525,7 @@ const I18N = {
     admin_tank_nominal_temp: "Température nominale du réservoir",
     admin_vent_duration: "Durée d'évacuation (fin à 700 bar)",
     admin_vent_duration_pulsed: "Durée des impulsions d'évent 700 bar (après chaque remplissage)", admin_vent_period: "Période d'impulsion de l'évent", admin_vent_duty: "Rapport cyclique de l'évent", admin_vent_hint: "Uniquement sur les systèmes avec option 700 bar : après chaque remplissage terminé, les trois vannes d'hydrogène se ferment, puis l'évent 700 bar s'ouvre pendant la part de chaque période fixée par le rapport cyclique, pendant la durée totale. 100 % le maintient ouvert ; 0 ms supprime l'évacuation. Les fronts suivent la période de la boucle de contrôle.",
+    admin_final_vent_idle: "Période d'inactivité avant l'évent final", admin_main_vent_pressure: "Pression d'évent principal", admin_idle_pressure: "Pression de repos", admin_final_vent_hint: "Systèmes 700 bar uniquement : lorsque la ligne est restée inactive aussi longtemps après l'évent d'un remplissage, sans utilisation des écrans client ou opérateur, l'évent final ouvre la sortie 700 bar et pulse l'évent (période et rapport cyclique ci-dessus). À 350 bar ou moins la sortie 350 bar s'ouvre aussi ; à la pression d'évent principal l'évent reste grand ouvert ; sous la pression de repos l'évent et les trois vannes d'hydrogène se ferment.", admin_flow_mass_note: "'Mesure de la masse d'hydrogène' doit être activée ci-dessus pour afficher les données de débit sur l'écran utilisateur",
     admin_homing_duration: "Durée de mise en référence (démarrage)",
     admin_cooling_ventilation: "Refroidissement / Ventilation",
     admin_vent_fan_off_delay: "Délai d'arrêt du ventilateur d'extraction",
@@ -594,7 +601,6 @@ const I18N = {
     admin_failed_can_status: "Échec du chargement de l'état CAN :", admin_failed_temp_status: "Échec du chargement de l'état de température :",
     admin_failed_digital_status: "Échec du chargement de l'état des entrées numériques :",
     admin_flow_sensor_title: "Débitmètre Massique d'Hydrogène",
-    admin_flow_sensor_hint: "Ne prend effet que si « Mesure de la masse d'hydrogène » (Identité du système, ci-dessus) est également activée.",
     admin_flow_sensor_type: "Capteur de débit", opt_flow_sensor_none: "Aucun", opt_flow_sensor_aalborg: "Aalborg XFM",
     admin_flow_port: "Port série", admin_flow_baud: "Vitesse (bauds)",
     admin_flow_use_rs485: "Utiliser la trame RS-485 (multipoint)", admin_flow_address: "Adresse RS-485", admin_flow_unit: "Unité",
@@ -686,6 +692,7 @@ const I18N = {
     common_live_fault: "LIVE (Störung)", common_simulation: "SIMULATION",
     common_up: "AUF", common_down: "AB",
     phase_idle: "Bereit", phase_filling: "Füllen", phase_venting: "Entlüften",
+    phase_depressurising: "Endentlüftung",
     phase_complete: "Abgeschlossen", phase_fault: "Störung",
 
     diag_page_title: "Live-Diagnose", diag_valves: "Ventile/Relais", diag_sensors: "Sensoren",
@@ -704,6 +711,7 @@ const I18N = {
     diag_valve_pump1: "Pumpe 1", diag_valve_pump2: "Pumpe 2",
     diag_valve_vent_fan: "Lüfter", diag_valve_cooling_fan: "Kühlgebläse",
     diag_valve_h2_input: "Wasserstoffeingang", diag_valve_h2_out700: "Ausgang 700 bar", diag_valve_h2_out350: "Ausgang 350 bar",
+    led_h2_inlet: "LED: H2-Einlass aktiv", led_350_active: "LED: 350 bar aktiv", led_700_active: "LED: 700 bar aktiv", led_vent_active: "LED: Entlüftung aktiv", admin_leds_title: "Status-LEDs (Digitalausgänge)", admin_leds_hint: "Wählen Sie den Digitalausgang, an dem jede Anzeige-LED angeschlossen ist. Jede LED braucht einen eigenen Ausgang.", admin_led: "LED", admin_digital_output: "Ausgang", admin_leds_duplicate: "Jede Status-LED muss einem anderen Ausgang zugeordnet sein - korrigieren Sie die markierten LEDs vor dem Speichern.",
 
     admin_page_title: "Admin / Konfiguration", admin_back_dashboard: "Zurück zur Übersicht",
     admin_system_branding: "Systembranding",
@@ -727,6 +735,7 @@ const I18N = {
     admin_tank_volume: "Tankbank-Volumen", admin_tank_nominal_pressure: "Nenndruck des Tanks",
     admin_tank_nominal_temp: "Nenntemperatur des Tanks", admin_vent_duration: "Entlüftungsdauer (Abschluss bei 700 bar)",
     admin_vent_duration_pulsed: "Impulsdauer der 700-bar-Entlüftung (nach jeder Betankung)", admin_vent_period: "Entlüftungs-Impulsperiode", admin_vent_duty: "Entlüftungs-Tastverhältnis", admin_vent_hint: "Nur bei Systemen mit 700-bar-Option: nach jeder abgeschlossenen Betankung schließen alle drei Wasserstoffventile, danach wird die 700-bar-Entlüftung für den Tastverhältnis-Anteil jeder Periode über die Gesamtdauer geöffnet. 100 % hält sie offen; 0 ms überspringt die Entlüftung. Die Flanken folgen der Abtastperiode des Regelkreises.",
+    admin_final_vent_idle: "Ruhezeit vor der Endentlüftung", admin_main_vent_pressure: "Hauptentlüftungsdruck", admin_idle_pressure: "Ruhedruck", admin_final_vent_hint: "Nur 700-bar-Systeme: Ist die Leitung nach der Entlüftung einer Betankung so lange ungenutzt (keine Bedienung von Kunden- oder Bedienerbildschirm), öffnet die Endentlüftung den 700-bar-Ausgang und taktet die Entlüftung (Periode und Tastverhältnis oben). Bei 350 bar oder weniger öffnet auch der 350-bar-Ausgang; beim Hauptentlüftungsdruck bleibt die Entlüftung ganz offen; unter dem Ruhedruck schließen Entlüftung und alle drei Wasserstoffventile.", admin_flow_mass_note: "'Wasserstoff-Massenmessung' muss oben aktiviert sein, damit Durchflussdaten auf dem Benutzerbildschirm angezeigt werden",
     admin_homing_duration: "Referenzfahrt-Dauer (Start)",
     admin_cooling_ventilation: "Kühlung / Belüftung",
     admin_vent_fan_off_delay: "Abschaltverzögerung Lüfter",
@@ -802,7 +811,6 @@ const I18N = {
     admin_failed_can_status: "Laden des CAN-Status fehlgeschlagen:", admin_failed_temp_status: "Laden des Temperaturstatus fehlgeschlagen:",
     admin_failed_digital_status: "Laden des Status der digitalen Eingänge fehlgeschlagen:",
     admin_flow_sensor_title: "Wasserstoff-Massendurchflussmesser",
-    admin_flow_sensor_hint: "Wirkt nur, wenn „Wasserstoff-Massenmessung\" (Systembranding, oben) ebenfalls aktiviert ist.",
     admin_flow_sensor_type: "Durchflusssensor", opt_flow_sensor_none: "Keiner", opt_flow_sensor_aalborg: "Aalborg XFM",
     admin_flow_port: "Serielle Schnittstelle", admin_flow_baud: "Baudrate",
     admin_flow_use_rs485: "RS-485-Rahmung (Multidrop) verwenden", admin_flow_address: "RS-485-Adresse", admin_flow_unit: "Einheit",
@@ -895,6 +903,7 @@ const I18N = {
     common_live_fault: "AO VIVO (falha)", common_simulation: "SIMULAÇÃO",
     common_up: "SUBIDA", common_down: "DESCIDA",
     phase_idle: "Inativo", phase_filling: "Enchendo", phase_venting: "Purgando",
+    phase_depressurising: "Purga final",
     phase_complete: "Concluído", phase_fault: "Falha",
 
     diag_page_title: "Diagnóstico ao vivo", diag_valves: "Válvulas/Relés", diag_sensors: "Sensores",
@@ -913,6 +922,7 @@ const I18N = {
     diag_valve_pump1: "Bomba 1", diag_valve_pump2: "Bomba 2",
     diag_valve_vent_fan: "Ventilador de extração", diag_valve_cooling_fan: "Ventilador de refrigeração",
     diag_valve_h2_input: "Entrada de hidrogénio", diag_valve_h2_out700: "Saída 700 bar", diag_valve_h2_out350: "Saída 350 bar",
+    led_h2_inlet: "LED: Entrada H2 ativa", led_350_active: "LED: 350 bar ativo", led_700_active: "LED: 700 bar ativo", led_vent_active: "LED: Purga ativa", admin_leds_title: "LEDs de estado (saídas digitais)", admin_leds_hint: "Escolha a saída digital a que cada LED indicador está ligado. Cada LED precisa da sua própria saída.", admin_led: "LED", admin_digital_output: "Saída", admin_leds_duplicate: "Cada LED de estado tem de ser atribuído a uma saída diferente - corrija os LEDs assinalados antes de guardar.",
 
     admin_page_title: "Admin / Configuração", admin_back_dashboard: "Voltar ao painel",
     admin_system_branding: "Identidade do sistema",
@@ -937,6 +947,7 @@ const I18N = {
     admin_tank_nominal_temp: "Temperatura nominal do reservatório",
     admin_vent_duration: "Duração da purga (conclusão a 700 bar)",
     admin_vent_duration_pulsed: "Duração dos impulsos de purga de 700 bar (após cada abastecimento)", admin_vent_period: "Período do impulso de purga", admin_vent_duty: "Ciclo de trabalho da purga", admin_vent_hint: "Só em sistemas com opção de 700 bar: após cada abastecimento concluído as três válvulas de hidrogénio fecham e a purga de 700 bar abre durante a fração de cada período dada pelo ciclo de trabalho, durante a duração total. 100% mantém-na aberta; 0 ms omite a purga. Os flancos seguem o período do ciclo de controlo.",
+    admin_final_vent_idle: "Período de inatividade antes da purga final", admin_main_vent_pressure: "Pressão de purga principal", admin_idle_pressure: "Pressão de repouso", admin_final_vent_hint: "Só sistemas de 700 bar: quando a linha fica inativa este tempo após a purga de um abastecimento, sem uso dos ecrãs de cliente ou operador, a purga final abre a saída de 700 bar e pulsa a purga (período e ciclo de trabalho acima). A 350 bar ou menos abre também a saída de 350 bar; à pressão de purga principal a purga fica totalmente aberta; abaixo da pressão de repouso fecham a purga e as três válvulas de hidrogénio.", admin_flow_mass_note: "'Medição de massa de hidrogénio' tem de estar ativada acima para mostrar os dados de caudal no ecrã do utilizador",
     admin_homing_duration: "Duração da referenciação (arranque)",
     admin_cooling_ventilation: "Arrefecimento / Ventilação",
     admin_vent_fan_off_delay: "Atraso de desligamento do ventilador de extração",
@@ -1012,7 +1023,6 @@ const I18N = {
     admin_failed_can_status: "Falha ao carregar o estado CAN:", admin_failed_temp_status: "Falha ao carregar o estado da temperatura:",
     admin_failed_digital_status: "Falha ao carregar o estado das entradas digitais:",
     admin_flow_sensor_title: "Medidor de Fluxo Mássico de Hidrogénio",
-    admin_flow_sensor_hint: "Só tem efeito enquanto \"Medição de massa de hidrogénio\" (Identidade do sistema, acima) também estiver ativada.",
     admin_flow_sensor_type: "Sensor de fluxo", opt_flow_sensor_none: "Nenhum", opt_flow_sensor_aalborg: "Aalborg XFM",
     admin_flow_port: "Porta série", admin_flow_baud: "Taxa de baud",
     admin_flow_use_rs485: "Usar trama RS-485 (multiponto)", admin_flow_address: "Endereço RS-485", admin_flow_unit: "Unidade",
@@ -1095,6 +1105,7 @@ const I18N_MESSAGES = {
 
     msg_manual_blocks_start: "Cannot start an automatic job while manual piston control is enabled",
     msg_job_already_running: "A job is already running",
+    msg_final_vent_running: "The final vent is in progress - wait for it to finish",
     msg_nozzle_invalid: "Nozzle must be 350 or 700 bar",
     msg_target_pressure_range: "Target pressure must be between 0 and {max} bar for the selected nozzle",
     msg_target_pressure_over_limit: "Target pressure exceeds the system safety limit of {limit} bar",
@@ -1138,6 +1149,7 @@ const I18N_MESSAGES = {
 
     msg_manual_blocks_start: "No se puede iniciar un trabajo automático con el control manual de pistones activado",
     msg_job_already_running: "Ya hay un trabajo en curso",
+    msg_final_vent_running: "La purga final está en curso; espere a que termine",
     msg_nozzle_invalid: "La boquilla debe ser de 350 o 700 bar",
     msg_target_pressure_range: "La presión objetivo debe estar entre 0 y {max} bar para la boquilla seleccionada",
     msg_target_pressure_over_limit: "La presión objetivo supera el límite de seguridad del sistema de {limit} bar",
@@ -1181,6 +1193,7 @@ const I18N_MESSAGES = {
 
     msg_manual_blocks_start: "Impossible de lancer un cycle automatique lorsque la commande manuelle des pistons est activée",
     msg_job_already_running: "Un cycle est déjà en cours",
+    msg_final_vent_running: "L'évent final est en cours - attendez qu'il se termine",
     msg_nozzle_invalid: "Le pistolet doit être de 350 ou 700 bar",
     msg_target_pressure_range: "La pression cible doit être comprise entre 0 et {max} bar pour le pistolet sélectionné",
     msg_target_pressure_over_limit: "La pression cible dépasse la limite de sécurité du système de {limit} bar",
@@ -1224,6 +1237,7 @@ const I18N_MESSAGES = {
 
     msg_manual_blocks_start: "Automatischer Auftrag kann bei aktivierter manueller Kolbensteuerung nicht gestartet werden",
     msg_job_already_running: "Es läuft bereits ein Auftrag",
+    msg_final_vent_running: "Die Endentlüftung läuft - bitte warten, bis sie abgeschlossen ist",
     msg_nozzle_invalid: "Die Zapfpistole muss 350 oder 700 bar haben",
     msg_target_pressure_range: "Der Zieldruck muss für die gewählte Zapfpistole zwischen 0 und {max} bar liegen",
     msg_target_pressure_over_limit: "Der Zieldruck überschreitet die Sicherheitsgrenze des Systems von {limit} bar",
@@ -1267,6 +1281,7 @@ const I18N_MESSAGES = {
 
     msg_manual_blocks_start: "Não é possível iniciar um trabalho automático com o controlo manual dos pistões ativado",
     msg_job_already_running: "Já existe um trabalho em curso",
+    msg_final_vent_running: "A purga final está em curso - aguarde que termine",
     msg_nozzle_invalid: "O bico deve ser de 350 ou 700 bar",
     msg_target_pressure_range: "A pressão alvo deve estar entre 0 e {max} bar para o bico selecionado",
     msg_target_pressure_over_limit: "A pressão alvo excede o limite de segurança do sistema de {limit} bar",

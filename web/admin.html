@@ -52,7 +52,9 @@
     width: 100%; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--border);
     border-radius: 6px; color: var(--text); font-size: 14px;
   }
-  #canChannelRows td, #tempChannelRows td, #relayChannelRows td, #digitalInputRows td { padding: 4px 4px; }
+  #canChannelRows td, #tempChannelRows td, #relayChannelRows td, #digitalInputRows td, #ledRows td { padding: 4px 4px; }
+  #ledRows select { padding: 5px 6px; font-size: 13px; }
+  #ledRows select.dup { border-color: var(--bad); outline: 1px solid var(--bad); }
   #canChannelRows input[type=number] { padding: 5px 6px; font-size: 13px; }
   #canChannelRows input[type=checkbox], #tempChannelRows input[type=checkbox], #relayChannelRows input[type=checkbox], #digitalInputRows input[type=checkbox] {
     width: 16px; height: 16px; accent-color: var(--accent);
@@ -270,6 +272,15 @@
         <div class="field"><label><span data-i18n="admin_vent_duty">Vent duty cycle</span><span class="unit">%</span></label>
           <input type="number" id="ventDuty" min="1" max="100" step="1"></div>
       </div>
+      <div class="field"><label><span data-i18n="admin_final_vent_idle">Idle period before final vent</span><span class="unit">s</span></label>
+        <input type="number" id="finalVentIdle" min="0" step="10"></div>
+      <div class="row2">
+        <div class="field"><label><span data-i18n="admin_main_vent_pressure">Main Vent Pressure</span><span class="unit">bar</span></label>
+          <input type="number" id="mainVentPressure" min="0" step="1"></div>
+        <div class="field"><label><span data-i18n="admin_idle_pressure">Idle Pressure</span><span class="unit">bar</span></label>
+          <input type="number" id="idlePressure" min="0" step="0.5"></div>
+      </div>
+      <p class="hint" data-i18n="admin_final_vent_hint">700 bar systems only: once the line has sat idle this long after a fill's vent, with no use of the customer or operator screens, the final vent opens the 700 bar output and pulses the vent (period and duty cycle above). At 350 bar or less the 350 bar output opens too; at the Main Vent Pressure the vent is held fully open; below the Idle Pressure the vent and all three hydrogen valves close.</p>
       <p class="hint" data-i18n="admin_vent_hint">Only on systems with the 700 bar option: after every completed fill all three hydrogen valves close, then the 700 bar vent is pulsed open for the duty cycle share of each period, for the total duration. 100% holds it open; 0 ms duration skips venting. Pulse edges follow the control loop poll period.</p>
       <div class="field"><label><span data-i18n="admin_homing_duration">Homing duration (startup)</span><span class="unit">ms</span></label>
         <input type="number" id="homingDur" min="0" step="100"></div>
@@ -423,6 +434,30 @@
   </div>
 
   <div class="card">
+    <h2 data-i18n="admin_leds_title">Status LEDs (digital outputs)</h2>
+    <p class="hint" data-i18n="admin_leds_hint">Pick the digital output each indicator LED is wired to. Each LED needs its own output.</p>
+    <div class="field" style="max-width:280px;">
+      <label data-i18n="admin_gpio_chip_device">GPIO chip device</label>
+      <input type="text" id="ledChip" placeholder="/dev/gpiochip0">
+    </div>
+
+    <label style="display:flex; align-items:center; gap:10px; margin:16px 0; padding:12px; background:var(--panel2); border-radius:8px; cursor:pointer;">
+      <input type="checkbox" id="ledLive" style="width:auto; height:18px; accent-color:var(--accent);">
+      <span><strong data-i18n="admin_live_outputs">Live outputs</strong> - <span data-i18n="admin_live_outputs_hint">hint</span></span>
+    </label>
+
+    <table style="width:100%; border-collapse:collapse; font-size:13px; margin-top:6px;">
+      <thead>
+        <tr style="color:var(--muted); text-align:left; border-bottom:1px solid var(--border);">
+          <th style="padding:6px 4px;" data-i18n="admin_led">LED</th>
+          <th style="padding:6px 4px;" data-i18n="admin_digital_output">Output</th>
+        </tr>
+      </thead>
+      <tbody id="ledRows"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
     <h2 data-i18n="admin_live_digital_readings">Live Digital Readings / Simulator</h2>
     <p class="hint" id="digitalCommsStatus">&nbsp;</p>
     <div id="digitalReadings"></div>
@@ -430,7 +465,6 @@
 
   <div class="card">
     <h2 data-i18n="admin_flow_sensor_title">Hydrogen Mass Flow Meter</h2>
-    <p class="hint" data-i18n="admin_flow_sensor_hint">Only takes effect while "Hydrogen mass measurement" (System Branding, above) is also enabled.</p>
     <div class="field" style="max-width:280px;">
       <label data-i18n="admin_flow_sensor_type">Flow sensor</label>
       <select id="flowSensorType" onchange="onFlowSensorTypeChange()">
@@ -438,6 +472,7 @@
         <option value="aalborg_xfm" data-i18n="opt_flow_sensor_aalborg">Aalborg XFM</option>
       </select>
     </div>
+    <p class="hint" data-i18n="admin_flow_mass_note">'Hydrogen mass measurement' must be enabled above to show flow data on the user screen</p>
 
     <div id="flowSensorFields">
       <div class="row2">
@@ -680,6 +715,66 @@ function readRelayChannelRows() {
   return rows;
 }
 
+// Status LEDs: each one is assigned to one of the board's digital output
+// connectors (value = gpiochip0 line number) or left unused.
+const DIGITAL_OUTPUT_PORTS = [
+  { port: 17, label: 'Output 0' },
+  { port: 19, label: 'Output 1' },
+  { port: 20, label: 'Output 2' },
+  { port: 21, label: 'Output 3' },
+  { port: 22, label: 'Output 4' },
+  { port: 23, label: 'Output 5' },
+  { port: 24, label: 'Output 6' },
+  { port: 26, label: 'Output 7' },
+];
+const LED_LABEL_KEYS = {
+  LedH2Inlet: 'led_h2_inlet', Led350Active: 'led_350_active',
+  Led700Active: 'led_700_active', LedVentActive: 'led_vent_active',
+};
+
+function buildLedRows(leds) {
+  const tbody = document.getElementById('ledRows');
+  tbody.innerHTML = '';
+  leds.forEach((l, i) => {
+    const tr = document.createElement('tr');
+    tr.style.borderBottom = '1px solid var(--border)';
+    tr.dataset.led = l.led;
+    const options = [`<option value="" ${l.enabled ? '' : 'selected'}>${t('opt_unused')}</option>`]
+      .concat(DIGITAL_OUTPUT_PORTS.map(p =>
+        `<option value="${p.port}" ${l.enabled && p.port === l.port ? 'selected' : ''}>${p.label} (GPIO${p.port})</option>`))
+      .join('');
+    tr.innerHTML = `
+      <td>${LED_LABEL_KEYS[l.led] ? t(LED_LABEL_KEYS[l.led]) : l.led}</td>
+      <td><select id="led${i}port" onchange="markDuplicateLeds()">${options}</select></td>
+    `;
+    tbody.appendChild(tr);
+  });
+  markDuplicateLeds();
+}
+
+function readLedRows() {
+  return Array.from(document.querySelectorAll('#ledRows tr')).map((tr, i) => {
+    const val = document.getElementById(`led${i}port`).value;
+    return val === '' ? { led: tr.dataset.led, enabled: false, port: 0 }
+                      : { led: tr.dataset.led, enabled: true, port: parseInt(val, 10) };
+  });
+}
+
+// markDuplicateLeds outlines every LED sharing an output with another and
+// returns whether any do - Apply refuses to save until they're unique.
+function markDuplicateLeds() {
+  const rows = readLedRows();
+  const counts = {};
+  rows.forEach(r => { if (r.enabled) counts[r.port] = (counts[r.port] || 0) + 1; });
+  let dup = false;
+  rows.forEach((r, i) => {
+    const isDup = r.enabled && counts[r.port] > 1;
+    document.getElementById(`led${i}port`).classList.toggle('dup', isDup);
+    dup = dup || isDup;
+  });
+  return dup;
+}
+
 // The digital inputs are wired to a hardware-restricted set of
 // gpiochip0 lines (unlike the relay outputs' free 0-15 range) - a
 // dropdown restricted to exactly these values prevents picking an
@@ -833,6 +928,9 @@ async function load() {
     setv('ventDur', c.vent.durationMs);
     setv('ventPeriod', c.vent.pulsePeriodMs);
     setv('ventDuty', c.vent.dutyCyclePercent);
+    setv('finalVentIdle', c.finalVent.idlePeriodSec);
+    setv('mainVentPressure', c.finalVent.mainVentPressureBar);
+    setv('idlePressure', c.finalVent.idlePressureBar);
     setv('homingDur', c.homing.durationMs);
     setv('ventFanOffDelay', c.ventFan.offDelayMs);
     setv('coolingFanSetpoint', c.coolingFan.setpointC);
@@ -868,6 +966,10 @@ async function load() {
     document.getElementById('digitalLive').checked = c.digitalInputModule.liveEnabled;
     buildDigitalInputRows(c.digitalInputModule.channels);
 
+    setv('ledChip', c.ledModule.chip);
+    document.getElementById('ledLive').checked = c.ledModule.liveEnabled;
+    buildLedRows(c.ledModule.leds);
+
     try {
       const flowRes = await fetch('/api/flow/status');
       const flowSt = await flowRes.json();
@@ -899,6 +1001,7 @@ function onLanguageChange(lang) {
   const tempRows = readTempChannelRows();
   const relayRows = readRelayChannelRows();
   const digitalRows = readDigitalInputRows();
+  const ledRows = readLedRows();
   const limitRows = readSensorLimitRows();
   setLanguage(lang);
   buildSensorLimitRows(limitRows);
@@ -906,11 +1009,18 @@ function onLanguageChange(lang) {
   buildTempChannelRows(tempRows);
   buildRelayChannelRows(relayRows);
   buildDigitalInputRows(digitalRows);
+  buildLedRows(ledRows);
 }
 
 async function apply(persist) {
   const msg = document.getElementById('msg');
   msg.textContent = ''; msg.className = '';
+
+  if (markDuplicateLeds()) {
+    msg.textContent = t('admin_leds_duplicate');
+    msg.className = 'err';
+    return;
+  }
 
   const body = {
     systemName: v('systemName'),
@@ -948,6 +1058,7 @@ async function apply(persist) {
       nominalTempC: num('tankT'),
     },
     vent: { durationMs: int('ventDur'), pulsePeriodMs: int('ventPeriod'), dutyCyclePercent: num('ventDuty') },
+    finalVent: { idlePeriodSec: int('finalVentIdle'), mainVentPressureBar: num('mainVentPressure'), idlePressureBar: num('idlePressure') },
     canModule: {
       interface: v('canIface'),
       requestId: v('canReqId'),
@@ -972,6 +1083,11 @@ async function apply(persist) {
       chip: v('digitalChip'),
       liveEnabled: document.getElementById('digitalLive').checked,
       channels: readDigitalInputRows(),
+    },
+    ledModule: {
+      chip: v('ledChip'),
+      liveEnabled: document.getElementById('ledLive').checked,
+      leds: readLedRows(),
     },
     flowModule: {
       sensorType: v('flowSensorType'),

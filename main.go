@@ -106,6 +106,12 @@ func main() {
 	go dim.Run()
 	defer dim.Stop()
 
+	// Status LEDs on the SoC's digital output lines - same live/
+	// simulation switch as the relays.
+	lm := NewLedModule(live, OpenGpioLines)
+	go lm.Run()
+	defer lm.Stop()
+
 	// Real hardware driver #5: an optional real mass flow sensor
 	// (currently only the Aalborg XFM series, over a serial link).
 	// Unlike the modules above, this one isn't gated by its own
@@ -124,7 +130,7 @@ func main() {
 	hw := NewSimulatedIO()
 	defer hw.Close()
 
-	io := NewCompositeIO(hw, pm, tm, rm, dim, fm)
+	io := NewCompositeIO(hw, pm, tm, rm, dim, lm, fm)
 
 	ctrl := NewController(live, io)
 	ctrl.SetDispenseStore(dispenses)

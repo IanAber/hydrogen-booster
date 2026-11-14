@@ -51,6 +51,24 @@ no hardware attached.
   pulsed open at a configurable duty cycle/period for a configurable
   total duration, after every completed fill.
 
+- **Final vent** (`Controller.tickFinalVent`, 700 bar systems only): after
+  a fill's pulsed vent an idle period starts (admin screen, seconds); any
+  tap or key press on the customer or operator screen (`POST
+  /api/activity`) restarts it. Once it runs out, the 700 bar output opens
+  and the vent pulses again; at 350 bar or less the 350 bar output opens
+  too; at the **Main Vent Pressure** the vent is held fully open; below
+  the **Idle Pressure** the vent and all three hydrogen valves close. The
+  Vent Active LED flashes at 1 Hz throughout, and the screens show the
+  phase as "Final vent" (`depressurising`) - Start is refused, Stop
+  aborts it. Skipped if output pressure is already below Idle Pressure.
+
+- **Status LEDs** (`ledmodule.go`, `Controller.tickLeds`): four indicator
+  LEDs on the board's digital output connectors (Output 0-7 = GPIO17, 19,
+  20, 21, 22, 23, 24, 26 on gpiochip0). H2 Inlet Active, 350Bar Active and
+  700Bar Active follow their solenoids; Vent Active is lit for the whole
+  vent cycle. Each LED's output is picked on the admin screen, and a save
+  that puts two LEDs on the same output is refused.
+
 - **Safety interlocks** (`Controller.superviseSafety`): both hydraulic
   circuits' pressure, the hydrogen output pressure, and all temperature
   sensors are checked against configurable limits every poll cycle; a

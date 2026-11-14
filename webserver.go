@@ -80,6 +80,7 @@ func (w *WebServer) ListenAndServe() error {
 	mux.HandleFunc("/api/status", w.requireAuthUnlessLocal(w.handleStatus))
 	mux.HandleFunc("/api/start", w.requireAuthUnlessLocal(w.handleStart))
 	mux.HandleFunc("/api/stop", w.requireAuthUnlessLocal(w.handleStop))
+	mux.HandleFunc("/api/activity", w.requireAuthUnlessLocal(w.handleActivity))
 	// Looks up one code at a time and only ever returns that one code's
 	// name (never the list) - safe to leave at the same access tier as
 	// start/stop, which is what actually enforces the allow-list anyway.
@@ -167,6 +168,17 @@ func (w *WebServer) handleStop(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.ctrl.Stop()
 	rw.WriteHeader(http.StatusOK)
+}
+
+// handleActivity records that someone is using a job screen - it holds
+// off the final vent (see Controller.tickFinalVent).
+func (w *WebServer) handleActivity(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(rw, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	w.ctrl.RecordActivity()
+	rw.WriteHeader(http.StatusNoContent)
 }
 
 func (w *WebServer) handleClearFault(rw http.ResponseWriter, r *http.Request) {

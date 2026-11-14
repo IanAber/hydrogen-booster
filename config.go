@@ -270,6 +270,16 @@ type VentConfig struct {
 	DutyCyclePercent float64       // 1-100: share of each cycle the vent is open
 }
 
+// FinalVentConfig controls the final vent that depressurises the
+// delivery line once it has sat idle after a fill (see
+// Controller.tickFinalVent). It only runs on a system with the 700 bar
+// option.
+type FinalVentConfig struct {
+	IdlePeriod          time.Duration // no-activity wait after the post-fill vent before the final vent starts
+	MainVentPressureBar float64       // at or below this output pressure the vent is held fully open instead of pulsed
+	IdlePressureBar     float64       // below this output pressure the final vent ends and every hydrogen valve closes
+}
+
 // VentFanConfig controls the VentFan relay - an enclosure/area
 // ventilation fan, distinct from VentConfig above, which times the
 // hydrogen delivery hose bleed valve (VentValve). VentFan energises
@@ -303,6 +313,21 @@ type NozzleConfig struct {
 	// for a fill to start, and the lifted nozzle mustn't change during
 	// the fill (see Controller.detectNozzle).
 	SensorsEnabled bool
+}
+
+// LedChannelConfig assigns one status LED to a digital output line
+// (Port is a gpiochip line number from digitalOutputConnectors).
+type LedChannelConfig struct {
+	Enabled bool // false = this LED isn't fitted/assigned
+	Port    int
+}
+
+// LedModuleConfig configures the status LEDs on the SoC's digital output
+// lines (see LedModule). Leds is indexed by LedOutput.
+type LedModuleConfig struct {
+	Chip        string // gpiochip device path, e.g. "/dev/gpiochip0"
+	LiveEnabled bool   // false = LED state only in the simulator, nothing touches real lines
+	Leds        [LedCount]LedChannelConfig
 }
 
 type Config struct {
@@ -360,12 +385,14 @@ type Config struct {
 	Safety                      SafetyConfig
 	Tank                        TankConfig
 	Vent                        VentConfig
+	FinalVent                   FinalVentConfig
 	VentFan                     VentFanConfig
 	CoolingFan                  CoolingFanConfig
 	CanModule                   CanModuleConfig
 	TempModule                  TempModuleConfig
 	RelayModule                 RelayModuleConfig
 	DigitalInputModule          DigitalInputModuleConfig
+	LedModule                   LedModuleConfig
 	FlowModule                  FlowModuleConfig
 }
 
@@ -421,6 +448,7 @@ func DefaultConfig() Config {
 		},
 		Tank:       TankConfig{VolumeLitres: 300, NominalPressureBar: 200, NominalTempC: 15},
 		Vent:       VentConfig{Duration: 5 * time.Second, PulsePeriod: time.Second, DutyCyclePercent: 50},
+		FinalVent:  FinalVentConfig{IdlePeriod: 2 * time.Minute, MainVentPressureBar: 50, IdlePressureBar: 5},
 		VentFan:    VentFanConfig{OffDelay: 10 * time.Second},
 		CoolingFan: CoolingFanConfig{SetpointC: 50},
 		// CAN pressure input module: 6 channels, protocol confirmed
@@ -498,6 +526,19 @@ func DefaultConfig() Config {
 				{Enabled: true, Assigned: HydrogenDetected, Port: 6},
 				{Enabled: true, Assigned: Nozzle350InUse, Port: 12},
 				{Enabled: true, Assigned: Nozzle700InUse, Port: 13},
+			},
+		},
+		// Status LEDs on the digital output connectors (Output 0-3 =
+		// GPIO17/19/20/21). Starts in simulation until the wiring is
+		// confirmed from the admin screen.
+		LedModule: LedModuleConfig{
+			Chip:        "/dev/gpiochip0",
+			LiveEnabled: false,
+			Leds: [LedCount]LedChannelConfig{
+				LedH2Inlet:    {Enabled: true, Port: 17},
+				Led350Active:  {Enabled: true, Port: 19},
+				Led700Active:  {Enabled: true, Port: 20},
+				LedVentActive: {Enabled: true, Port: 21},
 			},
 		},
 		// No flow sensor by default - confirm RS-232 vs RS-485 wiring,

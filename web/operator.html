@@ -274,11 +274,11 @@ async function clearFault() {
 
 const phaseColors = {
   idle: '#26323b', filling: 'var(--accent)', venting: 'var(--warn)',
-  complete: 'var(--good)', fault: 'var(--bad)'
+  depressurising: 'var(--warn)', complete: 'var(--good)', fault: 'var(--bad)'
 };
 const phaseKeys = {
   idle: 'phase_idle', filling: 'phase_filling', venting: 'phase_venting',
-  complete: 'phase_complete', fault: 'phase_fault'
+  depressurising: 'phase_depressurising', complete: 'phase_complete', fault: 'phase_fault'
 };
 
 function fmt(n, d=1) { return (typeof n === 'number') ? n.toFixed(d) : '--'; }
@@ -337,7 +337,7 @@ async function poll() {
       faultList.innerHTML = `<li style="color:var(--muted)">${t('idx_none')}</li>`;
     }
 
-    const running = s.phase === 'filling' || s.phase === 'venting';
+    const running = !!s.running; // filling, venting or the final vent
     document.getElementById('startBtn').disabled = running || s.phase === 'fault' || !!s.manualMode || !activeNozzle();
     document.getElementById('nozzle350').disabled = running || nozzleStatus.sensorsEnabled;
     document.getElementById('nozzle700').disabled = running || nozzleStatus.sensorsEnabled;
@@ -376,6 +376,19 @@ initI18n().then((config) => {
   poll();
   pollCanMode();
 });
+// Any tap, click or key press on this screen counts as activity, which
+// holds off the final vent that depressurises the line once it's been
+// idle a while after a fill (see Controller.tickFinalVent). Reported at
+// most every 5 s.
+let lastActivityReport = 0;
+function reportActivity() {
+  const now = Date.now();
+  if (now - lastActivityReport < 5000) return;
+  lastActivityReport = now;
+  fetch('/api/activity', { method: 'POST' }).catch(() => {});
+}
+['pointerdown', 'keydown', 'touchstart'].forEach(ev =>
+  document.addEventListener(ev, reportActivity, { passive: true, capture: true }));
 </script>
 
 </body>

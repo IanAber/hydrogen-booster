@@ -39,6 +39,10 @@ var apiDocs = []apiEndpointDoc{
 		Summary: "Abort the running job. No request body.",
 	},
 	{
+		Method: "POST", Path: "/api/activity", Auth: authPublicLocal,
+		Summary: "Report user interaction on a job screen; restarts the idle period before the final vent. No request body.",
+	},
+	{
 		Method: "POST", Path: "/api/lookup-code", Auth: authPublicLocal,
 		Summary:  "Look up one customer code, for the customer screen's welcome message.",
 		Request:  `{"code":"1234"}`,

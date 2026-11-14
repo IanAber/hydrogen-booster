@@ -13,11 +13,36 @@ type CompositeIO struct {
 	tm   *TemperatureModule
 	rm   *RelayModule
 	dim  *DigitalInputModule
+	lm   *LedModule
 	fm   *FlowModule
 }
 
-func NewCompositeIO(base IO, pm *PressureModule, tm *TemperatureModule, rm *RelayModule, dim *DigitalInputModule, fm *FlowModule) *CompositeIO {
-	return &CompositeIO{base: base, pm: pm, tm: tm, rm: rm, dim: dim, fm: fm}
+func NewCompositeIO(base IO, pm *PressureModule, tm *TemperatureModule, rm *RelayModule, dim *DigitalInputModule, lm *LedModule, fm *FlowModule) *CompositeIO {
+	return &CompositeIO{base: base, pm: pm, tm: tm, rm: rm, dim: dim, lm: lm, fm: fm}
+}
+
+// SetLed implements LedIO: the real LED output when it's live and the
+// LED is assigned, the base (simulated) IO otherwise. Like SetRelay it
+// always mirrors into the base too, so the simulated state stays current.
+func (c *CompositeIO) SetLed(l LedOutput, on bool) error {
+	var baseErr error
+	if b, ok := c.base.(LedIO); ok {
+		baseErr = b.SetLed(l, on)
+	}
+	if handled, err := c.lm.SetLed(l, on); handled {
+		return err
+	}
+	return baseErr
+}
+
+func (c *CompositeIO) LedState(l LedOutput) (bool, error) {
+	if on, handled, err := c.lm.LedState(l); handled {
+		return on, err
+	}
+	if b, ok := c.base.(LedIO); ok {
+		return b.LedState(l)
+	}
+	return false, ErrSensorFault
 }
 
 func (c *CompositeIO) Close() error { return c.base.Close() }

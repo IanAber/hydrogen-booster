@@ -18,11 +18,14 @@ const (
 type Phase string
 
 const (
-	PhaseIdle     Phase = "idle"
-	PhaseFilling  Phase = "filling"
-	PhaseVenting  Phase = "venting"
-	PhaseComplete Phase = "complete"
-	PhaseFault    Phase = "fault"
+	PhaseIdle    Phase = "idle"
+	PhaseFilling Phase = "filling"
+	PhaseVenting Phase = "venting"
+	// PhaseDepressurising is the final vent, run once the line has sat
+	// idle for FinalVent.IdlePeriod after a fill - see tickFinalVent.
+	PhaseDepressurising Phase = "depressurising"
+	PhaseComplete       Phase = "complete"
+	PhaseFault          Phase = "fault"
 )
 
 type JobRequest struct {
@@ -135,6 +138,33 @@ type Controller struct {
 	// ventStartedAt is when the current PhaseVenting began - tickVent
 	// times the pulsed vent from it.
 	ventStartedAt time.Time
+
+	// Final vent state (see tickFinalVent). finalVentArmed is set when a
+	// fill's pulsed vent ends on a 700 bar system; the final vent starts
+	// once FinalVent.IdlePeriod passes with no UI activity after
+	// lastActivity. depStartedAt times the vent pulses and the vent LED
+	// flash; dep350Open/depMainVent latch each pressure step so a reading
+	// bouncing back over its threshold doesn't undo it.
+	finalVentArmed bool
+	lastActivity   time.Time
+	depStartedAt   time.Time
+	dep350Open     bool
+	depMainVent    bool
+}
+
+// isActive reports whether p is a phase in which the controller is
+// driving the hydrogen valves - a new job can't start, and manual
+// control can't be enabled, during one.
+func isActive(p Phase) bool {
+	return p == PhaseFilling || p == PhaseVenting || p == PhaseDepressurising
+}
+
+// RecordActivity notes user interaction on a job screen - it restarts
+// the idle period before the final vent (see tickFinalVent).
+func (c *Controller) RecordActivity() {
+	c.mu.Lock()
+	c.lastActivity = time.Now()
+	c.mu.Unlock()
 }
 
 type manualReverseState struct {
@@ -188,6 +218,8 @@ func (c *Controller) Run() {
 		c.tickManualJog(now)
 		c.superviseJob()
 		c.tickVent(now)
+		c.tickFinalVent(now)
+		c.tickLeds(now)
 
 		if newPeriod := c.live.Snapshot().PollPeriod; newPeriod != period && newPeriod > 0 {
 			t.Stop()
@@ -514,7 +546,10 @@ func (c *Controller) Start(job JobRequest) error {
 	if c.manualMode {
 		return msgErr("manual_blocks_start", nil, "cannot start an automatic job while manual piston control is enabled")
 	}
-	if c.phase == PhaseFilling || c.phase == PhaseVenting {
+	if c.phase == PhaseDepressurising {
+		return msgErr("final_vent_running", nil, "the final vent is in progress - wait for it to finish")
+	}
+	if isActive(c.phase) {
 		return msgErr("job_already_running", nil, "job already running")
 	}
 	nozzles := c.live.Snapshot().Nozzles
@@ -575,6 +610,7 @@ func (c *Controller) Start(job JobRequest) error {
 
 	c.job = job
 	c.customer = customer
+	c.finalVentArmed = false
 	c.faults = nil
 	c.faultKeys = nil
 	c.finalDeliveredMassKg = 0
@@ -709,10 +745,11 @@ func (c *Controller) Stop() {
 	// Leave the running phases before touching any relay, so tickVent
 	// can't re-open the vent after it's closed below.
 	c.mu.Lock()
-	wasFilling := c.phase == PhaseFilling || c.phase == PhaseVenting
+	wasFilling := isActive(c.phase)
 	if wasFilling {
 		c.phase = PhaseIdle
 	}
+	c.finalVentArmed = false
 	c.mu.Unlock()
 
 	c.stages.Stop()
@@ -769,7 +806,7 @@ func (c *Controller) ManualMode() bool {
 // starts or hands back to automatic.
 func (c *Controller) SetManualMode(enable bool) error {
 	c.mu.Lock()
-	if enable && (c.phase == PhaseFilling || c.phase == PhaseVenting) {
+	if enable && isActive(c.phase) {
 		c.mu.Unlock()
 		return msgErr("manual_blocked_by_job", nil, "cannot enable manual control while a job is running")
 	}
@@ -1009,20 +1046,113 @@ func (c *Controller) superviseJob() {
 	}
 
 	// Every completed fill on a 700 bar capable system ends with the 700
-	// bar vent pulsed (see tickVent), whichever output was used.
+	// bar vent pulsed (see tickVent), whichever output was used, and then
+	// arms the final vent (see tickFinalVent).
 	snap := c.live.Snapshot()
-	if snap.Nozzles.Has700Bar && snap.Vent.Duration > 0 {
-		c.mu.Lock()
+	now := time.Now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case snap.Nozzles.Has700Bar && snap.Vent.Duration > 0:
 		c.phase = PhaseVenting
-		c.ventStartedAt = time.Now()
-		c.mu.Unlock()
+		c.ventStartedAt = now
 		log.Printf("Target reached (%.1f bar, %.3f kg) - pulsing 700 bar vent for %s (%.0f%% of every %s)",
 			outP, mass, snap.Vent.Duration, snap.Vent.DutyCyclePercent, snap.Vent.PulsePeriod)
-	} else {
-		c.mu.Lock()
+	case snap.Nozzles.Has700Bar:
 		c.phase = PhaseComplete
-		c.mu.Unlock()
 		log.Printf("Target reached (%.1f bar, %.3f kg) - hydrogen valves closed", outP, mass)
+		c.armFinalVentLocked(now)
+	default:
+		c.phase = PhaseComplete
+		log.Printf("Target reached (%.1f bar, %.3f kg) - hydrogen valves closed", outP, mass)
+	}
+}
+
+// armFinalVentLocked starts the idle period before the final vent.
+// c.mu must be held.
+func (c *Controller) armFinalVentLocked(now time.Time) {
+	c.finalVentArmed = true
+	c.lastActivity = now
+	log.Printf("Final vent in %s unless the screens are used", c.live.Snapshot().FinalVent.IdlePeriod)
+}
+
+// ventPulseOpen is whether a pulsed vent that started elapsed ago is in
+// the open part of its cycle (see VentConfig).
+func ventPulseOpen(vent VentConfig, elapsed time.Duration) bool {
+	if vent.PulsePeriod <= 0 || vent.DutyCyclePercent >= 100 {
+		return true
+	}
+	onTime := time.Duration(float64(vent.PulsePeriod) * vent.DutyCyclePercent / 100)
+	return elapsed%vent.PulsePeriod < onTime
+}
+
+// tickFinalVent runs the final vent that depressurises the delivery
+// line after a fill - called once per control-loop tick from Run().
+//
+// Once armed (a fill's pulsed vent has finished on a 700 bar system),
+// it waits for FinalVent.IdlePeriod with no activity on the job screens
+// (RecordActivity restarts the wait; manual mode holds it off), then:
+//
+//  1. opens the 700 bar output and pulses the vent as after a fill;
+//  2. also opens the 350 bar output once output pressure is <= 350 bar;
+//  3. holds the vent fully open once output pressure is <= MainVentPressureBar;
+//  4. closes the vent and all three hydrogen valves once output pressure
+//     is below IdlePressureBar, and the job is Complete again.
+//
+// If output pressure is already below IdlePressureBar when the wait ends
+// there's nothing to vent and it doesn't start. Stop and faults leave
+// PhaseDepressurising (closing every valve) like any other active phase.
+func (c *Controller) tickFinalVent(now time.Time) {
+	snap := c.live.Snapshot()
+	cfg := snap.FinalVent
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p, perr := c.filteredOutputPressureBar, c.filteredOutputPressureErr
+
+	switch c.phase {
+	case PhaseComplete:
+		if !c.finalVentArmed || c.manualMode || now.Sub(c.lastActivity) < cfg.IdlePeriod || perr != nil {
+			return
+		}
+		c.finalVentArmed = false
+		if p < cfg.IdlePressureBar {
+			log.Printf("Final vent not needed - output pressure %.1f bar is already below %.1f bar", p, cfg.IdlePressureBar)
+			return
+		}
+		c.phase = PhaseDepressurising
+		c.depStartedAt = now
+		c.dep350Open = false
+		c.depMainVent = false
+		_ = c.io.SetRelay(H2Input, false)
+		_ = c.io.SetRelay(H2Output700, true)
+		log.Printf("Final vent started at %.1f bar - 700 bar output open, vent pulsing", p)
+		fallthrough
+
+	case PhaseDepressurising:
+		if perr != nil {
+			// An unreadable sensor faults via superviseSafety, which
+			// closes everything - just hold the current outputs until then.
+			return
+		}
+		if !c.dep350Open && p <= float64(Nozzle350) {
+			c.dep350Open = true
+			_ = c.io.SetRelay(H2Output350, true)
+			log.Printf("Final vent: output pressure %.1f bar - 350 bar output opened", p)
+		}
+		if !c.depMainVent && p <= cfg.MainVentPressureBar {
+			c.depMainVent = true
+			log.Printf("Final vent: output pressure %.1f bar - main vent, vent held open", p)
+		}
+		if p < cfg.IdlePressureBar {
+			_ = c.io.SetRelay(VentValve, false)
+			_ = c.io.SetRelay(H2Input, false)
+			_ = c.io.SetRelay(H2Output700, false)
+			_ = c.io.SetRelay(H2Output350, false)
+			c.phase = PhaseComplete
+			log.Printf("Final vent complete: output pressure %.1f bar - all hydrogen valves closed", p)
+			return
+		}
+		_ = c.io.SetRelay(VentValve, c.depMainVent || ventPulseOpen(snap.Vent, now.Sub(c.depStartedAt)))
 	}
 }
 
@@ -1047,14 +1177,36 @@ func (c *Controller) tickVent(now time.Time) {
 		_ = c.io.SetRelay(VentValve, false)
 		c.phase = PhaseComplete
 		log.Printf("Vent complete")
+		c.armFinalVentLocked(now)
 		return
 	}
-	open := true
-	if vent.PulsePeriod > 0 && vent.DutyCyclePercent < 100 {
-		onTime := time.Duration(float64(vent.PulsePeriod) * vent.DutyCyclePercent / 100)
-		open = elapsed%vent.PulsePeriod < onTime
+	_ = c.io.SetRelay(VentValve, ventPulseOpen(vent, elapsed))
+}
+
+// tickLeds drives the status LEDs from the delivery state - called once
+// per control-loop tick from Run(). The three solenoid LEDs follow their
+// valve's actual relay state (an unreadable relay shows as off). The
+// vent LED is lit for the whole post-fill vent cycle, not just the open
+// pulses, and flashes at 1 Hz (50% duty) throughout the final vent.
+func (c *Controller) tickLeds(now time.Time) {
+	leds, ok := c.io.(LedIO)
+	if !ok {
+		return
 	}
-	_ = c.io.SetRelay(VentValve, open)
+	relayOn := func(r RelayOutput) bool {
+		on, err := c.io.RelayState(r)
+		return err == nil && on
+	}
+	c.mu.Lock()
+	ventLed := c.phase == PhaseVenting
+	if c.phase == PhaseDepressurising {
+		ventLed = now.Sub(c.depStartedAt)%time.Second < time.Second/2
+	}
+	c.mu.Unlock()
+	_ = leds.SetLed(LedH2Inlet, relayOn(H2Input))
+	_ = leds.SetLed(Led350Active, relayOn(H2Output350))
+	_ = leds.SetLed(Led700Active, relayOn(H2Output700))
+	_ = leds.SetLed(LedVentActive, ventLed)
 }
 
 // allRelays/allPressureSensors/allTempSensors/allDigitalInputs enumerate
@@ -1105,6 +1257,12 @@ func (c *Controller) Diagnostics() Diagnostics {
 	for _, r := range allRelays {
 		on, err := c.io.RelayState(r)
 		d.Valves = append(d.Valves, ValveStatus{Name: r.String(), On: on, Ok: err == nil})
+	}
+	if leds, ok := c.io.(LedIO); ok {
+		for _, l := range allLeds {
+			on, err := leds.LedState(l)
+			d.Valves = append(d.Valves, ValveStatus{Name: l.String(), On: on, Ok: err == nil})
+		}
 	}
 	for _, s := range allPressureSensors {
 		v, err := c.io.ReadPressureBar(s)
@@ -1164,7 +1322,7 @@ func (c *Controller) Status() Status {
 
 	s1, s2 := c.stages.Status()
 	return Status{
-		Phase: phase, Running: phase == PhaseFilling || phase == PhaseVenting,
+		Phase: phase, Running: isActive(phase),
 		Nozzle: int(job.Nozzle), TargetPressureBar: job.TargetPressureBar, TargetMassKg: job.TargetMassKg,
 		OutputPressureBar: outP, OutputTempC: outT,
 		TankPressureBar: tankP, HydOilTempC: hydOilT,

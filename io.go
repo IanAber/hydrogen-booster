@@ -383,6 +383,7 @@ func withLastErr(m Message, lastErr string) error {
 type SimulatedIO struct {
 	mu      sync.Mutex
 	relays  map[RelayOutput]bool
+	leds    map[LedOutput]bool
 	running bool // see RunnableIO; gates the physics below so it doesn't drift forever between jobs
 
 	hyd1P, hyd2P  float64
@@ -397,6 +398,7 @@ type SimulatedIO struct {
 func NewSimulatedIO() *SimulatedIO {
 	s := &SimulatedIO{
 		relays: map[RelayOutput]bool{},
+		leds:   map[LedOutput]bool{},
 		hyd1P:  20, hyd2P: 20,
 		outP:  5,
 		tankP: 200,
@@ -516,6 +518,20 @@ func (s *SimulatedIO) SetRelay(r RelayOutput, on bool) error {
 		s.digitalInputs[Motor2Powered] = !on
 	}
 	return nil
+}
+
+// SetLed/LedState implement LedIO for the simulator.
+func (s *SimulatedIO) SetLed(l LedOutput, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.leds[l] = on
+	return nil
+}
+
+func (s *SimulatedIO) LedState(l LedOutput) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.leds[l], nil
 }
 
 func (s *SimulatedIO) RelayState(r RelayOutput) (bool, error) {
