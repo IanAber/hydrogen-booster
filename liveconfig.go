@@ -79,8 +79,13 @@ type TankConfigDTO struct {
 	NominalTempC       float64 `json:"nominalTempC"`
 }
 
+// VentConfigDTO's pulse fields are pointers so a config file saved
+// before pulsing existed keeps the default pulse settings rather than
+// failing validation on a missing (zero) period/duty cycle.
 type VentConfigDTO struct {
-	DurationMs int `json:"durationMs"`
+	DurationMs       int      `json:"durationMs"`
+	PulsePeriodMs    *int     `json:"pulsePeriodMs,omitempty"`
+	DutyCyclePercent *float64 `json:"dutyCyclePercent,omitempty"`
 }
 
 type VentFanConfigDTO struct {
@@ -375,7 +380,7 @@ func ToDTO(c Config) ConfigDTO {
 			NominalPressureBar: c.Tank.NominalPressureBar,
 			NominalTempC:       c.Tank.NominalTempC,
 		},
-		Vent:               VentConfigDTO{DurationMs: int(c.Vent.Duration / time.Millisecond)},
+		Vent:               ventToDTO(c.Vent),
 		VentFan:            VentFanConfigDTO{OffDelayMs: int(c.VentFan.OffDelay / time.Millisecond)},
 		CoolingFan:         CoolingFanConfigDTO{SetpointC: c.CoolingFan.SetpointC},
 		CanModule:          canModuleToDTO(c.CanModule),
@@ -443,6 +448,12 @@ func FromDTO(base Config, dto ConfigDTO) (Config, error) {
 	if dto.Vent.DurationMs < 0 {
 		return base, fmt.Errorf("vent duration cannot be negative")
 	}
+	if p := dto.Vent.PulsePeriodMs; p != nil && *p <= 0 {
+		return base, fmt.Errorf("vent pulse period must be greater than zero")
+	}
+	if d := dto.Vent.DutyCyclePercent; d != nil && (*d <= 0 || *d > 100) {
+		return base, fmt.Errorf("vent duty cycle must be greater than 0 and at most 100%%")
+	}
 	if dto.VentFan.OffDelayMs < 0 {
 		return base, fmt.Errorf("vent fan off delay cannot be negative")
 	}
@@ -486,6 +497,12 @@ func FromDTO(base Config, dto ConfigDTO) (Config, error) {
 	out.Tank.NominalPressureBar = dto.Tank.NominalPressureBar
 	out.Tank.NominalTempC = dto.Tank.NominalTempC
 	out.Vent.Duration = time.Duration(dto.Vent.DurationMs) * time.Millisecond
+	if p := dto.Vent.PulsePeriodMs; p != nil {
+		out.Vent.PulsePeriod = time.Duration(*p) * time.Millisecond
+	}
+	if d := dto.Vent.DutyCyclePercent; d != nil {
+		out.Vent.DutyCyclePercent = *d
+	}
 	out.VentFan.OffDelay = time.Duration(dto.VentFan.OffDelayMs) * time.Millisecond
 	out.CoolingFan.SetpointC = dto.CoolingFan.SetpointC
 
@@ -688,6 +705,12 @@ func tempModuleFromDTO(base TempModuleConfig, dto TempModuleConfigDTO) (TempModu
 	}, nil
 }
 
+func ventToDTO(v VentConfig) VentConfigDTO {
+	period := int(v.PulsePeriod / time.Millisecond)
+	duty := v.DutyCyclePercent
+	return VentConfigDTO{DurationMs: int(v.Duration / time.Millisecond), PulsePeriodMs: &period, DutyCyclePercent: &duty}
+}
+
 // relayModuleFromDTO validates and merges the MCP23017 relay module's
 // DTO onto the existing config. Rejects two enabled channels sharing a
 // port or a valve up front - a wiring mistake here means the wrong
@@ -697,8 +720,35 @@ func relayModuleFromDTO(base RelayModuleConfig, dto RelayModuleConfigDTO) (Relay
 	if strings.TrimSpace(dto.Chip) == "" {
 		return base, fmt.Errorf("GPIO relay chip path cannot be empty")
 	}
-	if len(dto.Channels) != RelayChannelCount {
-		return base, fmt.Errorf("relay module must have exactly %d channels", RelayChannelCount)
+	if len(dto.Channels) > RelayChannelCount {
+		return base, fmt.Errorf("relay module must have at most %d channels", RelayChannelCount)
+	}
+	// A config saved before the newer relays existed has fewer channels -
+	// fill the missing slots from base (the defaults) where that slot's
+	// valve and port aren't already taken by a saved channel, so an
+	// upgrade picks up the new outputs instead of failing to load.
+	if missing := RelayChannelCount - len(dto.Channels); missing > 0 {
+		usedValve := map[string]bool{}
+		usedPort := map[int]bool{}
+		for _, ch := range dto.Channels {
+			if ch.Enabled {
+				usedValve[ch.Assigned] = true
+				usedPort[ch.Port] = true
+			}
+		}
+		padded := append([]RelayChannelConfigDTO{}, dto.Channels...)
+		for i := len(dto.Channels); i < RelayChannelCount; i++ {
+			b := base.Channels[i]
+			ch := RelayChannelConfigDTO{Port: b.Port}
+			if b.Enabled && !usedValve[b.Assigned.String()] && !usedPort[b.Port] {
+				ch.Enabled = true
+				ch.Assigned = b.Assigned.String()
+				usedValve[ch.Assigned] = true
+				usedPort[b.Port] = true
+			}
+			padded = append(padded, ch)
+		}
+		dto.Channels = padded
 	}
 
 	seenValve := map[RelayOutput]bool{}

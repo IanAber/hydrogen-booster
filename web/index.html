@@ -326,7 +326,12 @@ let lastGaugeValue = 0;
 
 // --- Job setup ---------------------------------------------------------
 
-let selectedNozzle = 350;
+// selectedNozzle is the output the customer picked - 0 = none yet. On a
+// system with the 700 bar option the customer must choose 350 or 700
+// before Start is enabled (and again for every delivery); a 350 bar
+// only system has no choice to make, so 350 is selected automatically
+// (see applyNozzleStatus).
+let selectedNozzle = 0;
 
 function selectNozzle(n) {
   selectedNozzle = n;
@@ -335,9 +340,16 @@ function selectNozzle(n) {
   // Customers don't reason in bar - syncing this to the nozzle keeps
   // the (still-editable, for staff filling in on someone's behalf)
   // pressure field sane by default.
-  document.getElementById('targetPressure').value = n;
+  if (n) document.getElementById('targetPressure').value = n;
+  if (!nozzleStatus.sensorsEnabled) updateNozzleHint();
+  updateButtonStates();
 }
-selectNozzle(350);
+
+// updateNozzleHint prompts for an output choice while none is made.
+function updateNozzleHint() {
+  document.getElementById('nozzleHint').textContent =
+    nozzleStatus.has700Bar && !selectedNozzle ? t('idx_nozzle_select_hint') : '';
+}
 
 // --- Nozzle options (from /api/status's "nozzles") ---------------------
 // has700Bar: offer the 700 bar nozzle at all, and cap the pressure field
@@ -346,6 +358,7 @@ selectNozzle(350);
 // read-only indicators of the lifted nozzle (detected; 0 = none, with
 // problem explaining why).
 let nozzleStatus = { has700Bar: true, sensorsEnabled: false, detected: 0 };
+updateNozzleHint();
 
 function applyNozzleStatus(ns) {
   if (!ns) return;
@@ -365,8 +378,8 @@ function applyNozzleStatus(ns) {
     document.getElementById('nozzle700').classList.toggle('selected', ns.detected === 700);
     document.getElementById('nozzleHint').textContent = ns.detected ? t('idx_nozzle_auto_hint') : translateMessage(ns.problem);
   } else {
-    if (!ns.has700Bar && selectedNozzle === 700) selectNozzle(350);
-    document.getElementById('nozzleHint').textContent = '';
+    if (!ns.has700Bar && selectedNozzle !== 350) selectNozzle(350);
+    updateNozzleHint();
   }
 }
 
@@ -485,6 +498,11 @@ function updateButtonStates() {
     document.getElementById('customerCode').value = '';
     codeLookupValid = false;
     document.getElementById('welcomeMsg').textContent = '';
+    // Each delivery's output is chosen afresh.
+    if (nozzleStatus.has700Bar && !nozzleStatus.sensorsEnabled) {
+      wasJobRunning = jobRunning;
+      selectNozzle(0);
+    }
   }
   wasJobRunning = jobRunning;
 

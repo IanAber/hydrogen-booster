@@ -11,15 +11,18 @@ import (
 type RelayOutput int
 
 const (
-	Valve1A    RelayOutput = iota // Stage 1 direction valve (energise = up stroke)
-	Valve1B                       // Stage 1 secondary valve, pulsed ~500ms on direction change
-	Valve2A                       // Stage 2 direction valve
-	Valve2B                       // Stage 2 secondary valve, pulsed ~500ms on direction change
-	VentValve                     // Bleeds the delivery hose after a 700 bar fill
-	Pump1                         // Stage 1 hydraulic pump motor - on for the whole fill
-	Pump2                         // Stage 2 hydraulic pump motor - on for the whole fill
-	VentFan                       // Enclosure/area ventilation fan - on with either pump or hydrogen detected, off after a configurable delay once neither applies
-	CoolingFan                    // Hydraulic oil cooler fan - on with either pump, or by oil temperature hysteresis (see CoolingFanConfig)
+	Valve1A     RelayOutput = iota // Stage 1 direction valve (energise = up stroke)
+	Valve1B                        // Stage 1 secondary valve, pulsed ~500ms on direction change
+	Valve2A                        // Stage 2 direction valve
+	Valve2B                        // Stage 2 secondary valve, pulsed ~500ms on direction change
+	VentValve                      // 700 bar vent - pulsed after every completed fill on a 700 bar capable system (see VentConfig)
+	Pump1                          // Stage 1 hydraulic pump motor - on for the whole fill
+	Pump2                          // Stage 2 hydraulic pump motor - on for the whole fill
+	VentFan                        // Enclosure/area ventilation fan - on with either pump or hydrogen detected, off after a configurable delay once neither applies
+	CoolingFan                     // Hydraulic oil cooler fan - on with either pump, or by oil temperature hysteresis (see CoolingFanConfig)
+	H2Input                        // Hydrogen supply solenoid into the booster - open for the whole delivery
+	H2Output700                    // Final cylinder -> 700 bar nozzle solenoid - open for a 700 bar delivery
+	H2Output350                    // Final cylinder -> 350 bar nozzle solenoid - open for a 350 bar delivery
 )
 
 func (r RelayOutput) String() string {
@@ -42,6 +45,12 @@ func (r RelayOutput) String() string {
 		return "VentFan"
 	case CoolingFan:
 		return "CoolingFan"
+	case H2Input:
+		return "H2Input"
+	case H2Output700:
+		return "H2Output700"
+	case H2Output350:
+		return "H2Output350"
 	default:
 		return "unknown"
 	}
@@ -70,6 +79,12 @@ func ParseRelayOutput(s string) (RelayOutput, bool) {
 		return VentFan, true
 	case "CoolingFan":
 		return CoolingFan, true
+	case "H2Input":
+		return H2Input, true
+	case "H2Output700":
+		return H2Output700, true
+	case "H2Output350":
+		return H2Output350, true
 	default:
 		return 0, false
 	}

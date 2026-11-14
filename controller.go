@@ -131,6 +131,10 @@ type Controller struct {
 	// valve and is waiting out ReverseDelay before tickManualJog closes
 	// the relief valve - see ManualJog's doc comment.
 	manualReverse [2]manualReverseState
+
+	// ventStartedAt is when the current PhaseVenting began - tickVent
+	// times the pulsed vent from it.
+	ventStartedAt time.Time
 }
 
 type manualReverseState struct {
@@ -183,6 +187,7 @@ func (c *Controller) Run() {
 		c.tickFans(now)
 		c.tickManualJog(now)
 		c.superviseJob()
+		c.tickVent(now)
 
 		if newPeriod := c.live.Snapshot().PollPeriod; newPeriod != period && newPeriod > 0 {
 			t.Stop()
@@ -474,6 +479,7 @@ func (c *Controller) raiseFaultKey(key string, m Message) {
 	logErrorf("FAULT: %s", m.Text)
 	if !already {
 		c.stages.Stop()
+		c.closeHydrogenValves()
 		_ = c.io.SetRelay(VentValve, false)
 		setIORunning(c.io, false)
 		_ = c.io.SetRelay(Pump1, false)
@@ -526,8 +532,12 @@ func (c *Controller) Start(job JobRequest) error {
 		}
 		job.Nozzle = detected
 	}
+	// A 350 bar only system has nothing to choose - every delivery is 350.
+	if !nozzles.Has700Bar && job.Nozzle == 0 {
+		job.Nozzle = Nozzle350
+	}
 	if job.Nozzle != Nozzle350 && job.Nozzle != Nozzle700 {
-		return msgErr("nozzle_invalid", nil, "nozzle must be 350 or 700 bar")
+		return msgErr("nozzle_invalid", nil, "select the 350 bar or 700 bar output before starting")
 	}
 	if job.Nozzle == Nozzle700 && !nozzles.Has700Bar {
 		return msgErr("nozzle_700_not_fitted", nil, "this system has no 700 bar nozzle")
@@ -581,6 +591,7 @@ func (c *Controller) Start(job JobRequest) error {
 		_ = fm.ResetFlowTotal()
 	}
 	c.phase = PhaseFilling
+	c.openHydrogenValves(job.Nozzle)
 	setIORunning(c.io, true)
 	_ = c.io.SetRelay(Pump1, true)
 	_ = c.io.SetRelay(Pump2, true)
@@ -589,6 +600,22 @@ func (c *Controller) Start(job JobRequest) error {
 	log.Printf("Job started: target %.1f bar, %.3f kg, %d bar nozzle, %s",
 		job.TargetPressureBar, job.TargetMassKg, job.Nozzle, describeCustomer(customer, codeEntered))
 	return nil
+}
+
+// openHydrogenValves opens the hydrogen supply into the booster and the
+// output solenoid for nozzle, making sure the other output is closed.
+func (c *Controller) openHydrogenValves(nozzle NozzleSize) {
+	_ = c.io.SetRelay(H2Output700, nozzle == Nozzle700)
+	_ = c.io.SetRelay(H2Output350, nozzle == Nozzle350)
+	_ = c.io.SetRelay(H2Input, true)
+}
+
+// closeHydrogenValves closes all three hydrogen solenoids - on every way
+// a delivery ends (target reached, operator stop, fault).
+func (c *Controller) closeHydrogenValves() {
+	_ = c.io.SetRelay(H2Input, false)
+	_ = c.io.SetRelay(H2Output700, false)
+	_ = c.io.SetRelay(H2Output350, false)
 }
 
 // detectNozzle reads the nozzle proximity sensors (1 = lifted) and
@@ -675,15 +702,21 @@ func isValidCustomerCode(code string) bool {
 	return true
 }
 
-// Stop is an operator abort: stages halt immediately, vent valve is
-// closed, no automatic vent sequence runs (use the normal target-reached
+// Stop is an operator abort: stages halt immediately, the hydrogen
+// valves and vent valve are closed, no automatic vent sequence runs (use the normal target-reached
 // path for that).
 func (c *Controller) Stop() {
+	// Leave the running phases before touching any relay, so tickVent
+	// can't re-open the vent after it's closed below.
 	c.mu.Lock()
 	wasFilling := c.phase == PhaseFilling || c.phase == PhaseVenting
+	if wasFilling {
+		c.phase = PhaseIdle
+	}
 	c.mu.Unlock()
 
 	c.stages.Stop()
+	c.closeHydrogenValves()
 	_ = c.io.SetRelay(VentValve, false)
 	setIORunning(c.io, false)
 	_ = c.io.SetRelay(Pump1, false)
@@ -694,7 +727,6 @@ func (c *Controller) Stop() {
 
 	c.mu.Lock()
 	if wasFilling {
-		c.phase = PhaseIdle
 		c.finalDeliveredMassKg = mass
 	}
 	c.mu.Unlock()
@@ -953,6 +985,7 @@ func (c *Controller) superviseJob() {
 	}
 
 	c.stages.Stop()
+	c.closeHydrogenValves()
 	setIORunning(c.io, false)
 	_ = c.io.SetRelay(Pump1, false)
 	_ = c.io.SetRelay(Pump2, false)
@@ -975,33 +1008,59 @@ func (c *Controller) superviseJob() {
 		}
 	}
 
-	if job.Nozzle == Nozzle700 {
+	// Every completed fill on a 700 bar capable system ends with the 700
+	// bar vent pulsed (see tickVent), whichever output was used.
+	snap := c.live.Snapshot()
+	if snap.Nozzles.Has700Bar && snap.Vent.Duration > 0 {
 		c.mu.Lock()
 		c.phase = PhaseVenting
+		c.ventStartedAt = time.Now()
 		c.mu.Unlock()
-		_ = c.io.SetRelay(VentValve, true)
-		ventDuration := c.live.Snapshot().Vent.Duration
-		log.Printf("Target reached (%.1f bar, %.3f kg) - venting delivery hose for %s", outP, mass, ventDuration)
-		go func() {
-			time.Sleep(ventDuration)
-			_ = c.io.SetRelay(VentValve, false)
-			c.mu.Lock()
-			c.phase = PhaseComplete
-			c.mu.Unlock()
-			log.Printf("Vent complete")
-		}()
+		log.Printf("Target reached (%.1f bar, %.3f kg) - pulsing 700 bar vent for %s (%.0f%% of every %s)",
+			outP, mass, snap.Vent.Duration, snap.Vent.DutyCyclePercent, snap.Vent.PulsePeriod)
 	} else {
 		c.mu.Lock()
 		c.phase = PhaseComplete
 		c.mu.Unlock()
-		log.Printf("Target reached (%.1f bar, %.3f kg) - no vent required for 350 bar nozzle", outP, mass)
+		log.Printf("Target reached (%.1f bar, %.3f kg) - hydrogen valves closed", outP, mass)
 	}
+}
+
+// tickVent drives the 700 bar vent while the job is in PhaseVenting -
+// called once per control-loop tick from Run(). Within each
+// Vent.PulsePeriod the vent is open for the first DutyCyclePercent and
+// closed for the rest; once Vent.Duration has elapsed it's closed and
+// the job completes. Leaving PhaseVenting any other way (Stop, a fault)
+// closes the vent there, and this then does nothing.
+func (c *Controller) tickVent(now time.Time) {
+	vent := c.live.Snapshot().Vent
+	// The phase check and the relay write happen under one lock, so a
+	// Stop/fault (which leave PhaseVenting before closing the vent) can
+	// never have the vent re-opened behind them.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.phase != PhaseVenting {
+		return
+	}
+	elapsed := now.Sub(c.ventStartedAt)
+	if elapsed >= vent.Duration {
+		_ = c.io.SetRelay(VentValve, false)
+		c.phase = PhaseComplete
+		log.Printf("Vent complete")
+		return
+	}
+	open := true
+	if vent.PulsePeriod > 0 && vent.DutyCyclePercent < 100 {
+		onTime := time.Duration(float64(vent.PulsePeriod) * vent.DutyCyclePercent / 100)
+		open = elapsed%vent.PulsePeriod < onTime
+	}
+	_ = c.io.SetRelay(VentValve, open)
 }
 
 // allRelays/allPressureSensors/allTempSensors/allDigitalInputs enumerate
 // every physical point on the skid, for the diagnostics page -
 // independent of which ones a running job currently cares about.
-var allRelays = []RelayOutput{Valve1A, Valve1B, Valve2A, Valve2B, VentValve, Pump1, Pump2, VentFan, CoolingFan}
+var allRelays = []RelayOutput{Valve1A, Valve1B, Valve2A, Valve2B, VentValve, Pump1, Pump2, VentFan, CoolingFan, H2Input, H2Output700, H2Output350}
 var allPressureSensors = []SensorInput{Hyd1Pressure, Hyd2Pressure, TankPressure, InterStagePressure, OutputPressure}
 var allTempSensors = []SensorInput{HydOilTemp, OutputTemp}
 

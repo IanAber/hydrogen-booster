@@ -167,7 +167,7 @@ type RelayChannelConfig struct {
 
 // RelayChannelCount matches the number of valves/pumps the system drives
 // (see allRelays in controller.go) - one MCP23017 port slot per output.
-const RelayChannelCount = 9
+const RelayChannelCount = 12
 
 // RelayModuleConfig configures the MCP23017 relay outputs, addressed via
 // the kernel gpiochip character device (e.g. /dev/gpiochip16).
@@ -257,8 +257,17 @@ type TankConfig struct {
 	NominalTempC       float64
 }
 
+// VentConfig times the 700 bar vent (VentValve), pulsed after every
+// completed fill on a system with the 700 bar option (see
+// Controller.tickVent): for Duration in total it repeats a cycle of
+// PulsePeriod, open for DutyCyclePercent of each cycle and closed for the
+// rest. 100% holds it open for the whole Duration; 0 Duration skips
+// venting. Pulse edges land on control-loop ticks, so on/off times
+// shorter than PollPeriod are rounded to it.
 type VentConfig struct {
-	Duration time.Duration // how long the vent valve stays open to bleed the 700 bar hose
+	Duration         time.Duration // total time the vent is pulsed for
+	PulsePeriod      time.Duration // length of one open+closed cycle
+	DutyCyclePercent float64       // 1-100: share of each cycle the vent is open
 }
 
 // VentFanConfig controls the VentFan relay - an enclosure/area
@@ -411,7 +420,7 @@ func DefaultConfig() Config {
 			SensorMaxAge: 2 * time.Second,
 		},
 		Tank:       TankConfig{VolumeLitres: 300, NominalPressureBar: 200, NominalTempC: 15},
-		Vent:       VentConfig{Duration: 5 * time.Second},
+		Vent:       VentConfig{Duration: 5 * time.Second, PulsePeriod: time.Second, DutyCyclePercent: 50},
 		VentFan:    VentFanConfig{OffDelay: 10 * time.Second},
 		CoolingFan: CoolingFanConfig{SetpointC: 50},
 		// CAN pressure input module: 6 channels, protocol confirmed
@@ -469,6 +478,9 @@ func DefaultConfig() Config {
 				{Enabled: true, Assigned: Pump2, Port: 6},
 				{Enabled: true, Assigned: VentFan, Port: 7},
 				{Enabled: true, Assigned: CoolingFan, Port: 8},
+				{Enabled: true, Assigned: H2Input, Port: 9},
+				{Enabled: true, Assigned: H2Output700, Port: 10},
+				{Enabled: true, Assigned: H2Output350, Port: 11},
 			},
 		},
 		// Digital feedback inputs on the SoC's own GPIO controller

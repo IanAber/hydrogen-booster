@@ -51,12 +51,9 @@ func TestRelayModuleOpenLinesUsesEnabledChannelsInOrder(t *testing.T) {
 	cfg.RelayModule.Channels[0] = RelayChannelConfig{Enabled: true, Assigned: Valve1A, Port: 7}
 	cfg.RelayModule.Channels[1] = RelayChannelConfig{Enabled: true, Assigned: VentValve, Port: 3}
 	cfg.RelayModule.Channels[2] = RelayChannelConfig{Enabled: false, Assigned: Valve1B, Port: 9}
-	cfg.RelayModule.Channels[3] = RelayChannelConfig{Enabled: false}
-	cfg.RelayModule.Channels[4] = RelayChannelConfig{Enabled: false}
-	cfg.RelayModule.Channels[5] = RelayChannelConfig{Enabled: false}
-	cfg.RelayModule.Channels[6] = RelayChannelConfig{Enabled: false}
-	cfg.RelayModule.Channels[7] = RelayChannelConfig{Enabled: false}
-	cfg.RelayModule.Channels[8] = RelayChannelConfig{Enabled: false}
+	for i := 3; i < RelayChannelCount; i++ {
+		cfg.RelayModule.Channels[i] = RelayChannelConfig{Enabled: false}
+	}
 	live := NewLiveConfig(cfg)
 
 	fake := &fakeGpioLines{}

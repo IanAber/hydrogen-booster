@@ -39,12 +39,17 @@ no hardware attached.
   as soon as Stage 1 catches up. Tune `MaxSyncStrokeLead` and the per-stage
   stroke-time/spike settings to match the real machine's timing.
 
-- **Job sequencing** (`Controller.Start` / `superviseJob`): operator sets a
-  target output pressure, a target mass (kg), and picks a 350 or 700 bar
-  nozzle. Both stages run until *either* target is reached, then stop.
-  If the 700 bar nozzle was selected, the vent valve is opened for a
-  configurable duration to bleed the delivery hose, then closed — this
-  step is skipped for the 350 bar nozzle, as specified.
+- **Job sequencing** (`Controller.Start` / `superviseJob` / `tickVent`):
+  operator sets a target output pressure, a target mass (kg), and picks a
+  350 or 700 bar output (on a 350 bar only system, 350 is assumed; with
+  the 700 bar option the customer screen requires a choice for every
+  delivery). Start opens the Hydrogen Input solenoid (`H2Input`) and the
+  chosen output solenoid (`H2Output350` or `H2Output700`). Both stages run
+  until *either* target is reached, then stop and all three hydrogen
+  solenoids close (as they also do on an operator stop or fault). On a
+  system with the 700 bar option the 700 bar vent (`VentValve`) is then
+  pulsed open at a configurable duty cycle/period for a configurable
+  total duration, after every completed fill.
 
 - **Safety interlocks** (`Controller.superviseSafety`): both hydraulic
   circuits' pressure, the hydrogen output pressure, and all temperature
@@ -120,7 +125,7 @@ operator or engineer adjust, on the fly, with no restart:
   temperature, sensor max age, max synchronisation stroke lead
 - **Tank** bank volume/nominal pressure/temperature (used for the mass
   estimate)
-- **Vent duration** for the 700 bar completion sequence
+- **Vent pulse duration, period and duty cycle** for the 700 bar completion sequence
 - The control-loop **poll period**
 
 Backed by `GET`/`POST /api/config` (`liveconfig.go`, `configfile.go`,

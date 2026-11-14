@@ -23,6 +23,7 @@
 const I18N = {
   en: {
     admin_has_700: "System has a 700 bar nozzle", admin_has_700_hint: "untick for a 350 bar-only system: the 700 bar option is hidden and fills are capped at 350 bar.", admin_nozzle_sensors: "Use nozzle proximity sensors", admin_nozzle_sensors_hint: "select the nozzle automatically from the Nozzle350InUse/Nozzle700InUse digital inputs (1 = lifted) instead of a button. Exactly one nozzle must be lifted to start.", opt_nozzle350_in_use: "350 bar nozzle lifted", opt_nozzle700_in_use: "700 bar nozzle lifted", admin_nozzle_lifted: "Lifted", admin_nozzle_returned: "Returned", diag_input_nozzle350: "350 Bar Nozzle", diag_input_nozzle700: "700 Bar Nozzle", idx_nozzle_auto_hint: "Selected automatically from the lifted nozzle.",
+    idx_nozzle_select_hint: "Select 350 Bar or 700 Bar to start.",
     nav_diagnostics: "Diagnostics", nav_admin: "Admin / Config", nav_dashboard: "Dashboard",
     nav_api_docs: "API Docs", nav_history: "History", nav_manual: "Manual Control",
 
@@ -102,6 +103,7 @@ const I18N = {
     diag_valve_s2_dir: "Stage 2 Direction", diag_valve_s2_pulse: "Stage 2 Relief", diag_valve_vent: "Vent Valve",
     diag_valve_pump1: "Pump 1", diag_valve_pump2: "Pump 2",
     diag_valve_vent_fan: "Vent Fan", diag_valve_cooling_fan: "Cooling Fan",
+    diag_valve_h2_input: "Hydrogen Input", diag_valve_h2_out700: "700 Bar Output", diag_valve_h2_out350: "350 Bar Output",
 
     admin_page_title: "Admin / Configuration", admin_back_dashboard: "Back to dashboard",
     admin_system_branding: "System Branding",
@@ -124,6 +126,7 @@ const I18N = {
     admin_max_sync_lead: "Max sync stroke lead", admin_tank_vent: "Tank & Vent",
     admin_tank_volume: "Tank bank volume", admin_tank_nominal_pressure: "Tank nominal pressure",
     admin_tank_nominal_temp: "Tank nominal temp", admin_vent_duration: "Vent duration (700 bar completion)",
+    admin_vent_duration_pulsed: "700 bar vent pulse duration (after each fill)", admin_vent_period: "Vent pulse period", admin_vent_duty: "Vent duty cycle", admin_vent_hint: "Only on systems with the 700 bar option: after every completed fill all three hydrogen valves close, then the 700 bar vent is pulsed open for the duty cycle share of each period, for the total duration. 100% holds it open; 0 ms duration skips venting. Pulse edges follow the control loop poll period.",
     admin_homing_duration: "Homing duration (startup)",
     admin_cooling_ventilation: "Cooling / Ventilation",
     admin_vent_fan_off_delay: "Vent fan off delay",
@@ -175,6 +178,7 @@ const I18N = {
     opt_storage_tank_bank: "storage tank bank", opt_between_ab_cd: "between AB and CD",
     opt_final_delivery: "final delivery", opt_hydraulic_oil: "hydraulic oil",
     opt_pump1: "pump 1", opt_pump2: "pump 2", opt_vent_fan: "vent fan", opt_cooling_fan: "cooling fan",
+    opt_h2_input: "hydrogen input", opt_h2_out700: "700 bar output", opt_h2_out350: "350 bar output",
     opt_hydraulic_oil_level: "hydraulic oil level", opt_hydrogen_detected: "hydrogen detector",
     opt_motor1_powered: "motor 1 powered", opt_motor2_powered: "motor 2 powered",
     opt_stage1_direction: "Stage 1 direction",
@@ -215,6 +219,7 @@ const I18N = {
 
   es: {
     admin_has_700: "El sistema tiene boquilla de 700 bar", admin_has_700_hint: "desmarque para un sistema solo de 350 bar: la opción de 700 bar se oculta y los llenados se limitan a 350 bar.", admin_nozzle_sensors: "Usar sensores de proximidad de boquilla", admin_nozzle_sensors_hint: "selecciona la boquilla automáticamente con las entradas digitales Nozzle350InUse/Nozzle700InUse (1 = levantada) en lugar de un botón. Debe haber exactamente una boquilla levantada para iniciar.", opt_nozzle350_in_use: "boquilla de 350 bar levantada", opt_nozzle700_in_use: "boquilla de 700 bar levantada", admin_nozzle_lifted: "Levantada", admin_nozzle_returned: "Colgada", diag_input_nozzle350: "Boquilla 350 bar", diag_input_nozzle700: "Boquilla 700 bar", idx_nozzle_auto_hint: "Seleccionada automáticamente según la boquilla levantada.",
+    idx_nozzle_select_hint: "Seleccione 350 bar o 700 bar para iniciar.",
     nav_diagnostics: "Diagnóstico", nav_admin: "Admin / Config", nav_dashboard: "Panel",
     nav_api_docs: "Documentación API", nav_history: "Historial",
 
@@ -279,6 +284,7 @@ const I18N = {
     diag_valve_s2_dir: "Dirección Etapa 2", diag_valve_s2_pulse: "Alivio Etapa 2", diag_valve_vent: "Válvula de purga",
     diag_valve_pump1: "Bomba 1", diag_valve_pump2: "Bomba 2",
     diag_valve_vent_fan: "Ventilador de extracción", diag_valve_cooling_fan: "Ventilador de refrigeración",
+    diag_valve_h2_input: "Entrada de hidrógeno", diag_valve_h2_out700: "Salida 700 bar", diag_valve_h2_out350: "Salida 350 bar",
 
     admin_page_title: "Admin / Configuración", admin_back_dashboard: "Volver al panel",
     admin_system_branding: "Identidad del sistema",
@@ -302,6 +308,7 @@ const I18N = {
     admin_tank_volume: "Volumen del banco de depósitos", admin_tank_nominal_pressure: "Presión nominal del depósito",
     admin_tank_nominal_temp: "Temperatura nominal del depósito",
     admin_vent_duration: "Duración de purga (finalización a 700 bar)",
+    admin_vent_duration_pulsed: "Duración de pulsos de purga de 700 bar (tras cada llenado)", admin_vent_period: "Periodo de pulso de purga", admin_vent_duty: "Ciclo de trabajo de purga", admin_vent_hint: "Solo en sistemas con opción de 700 bar: tras cada llenado completado se cierran las tres válvulas de hidrógeno y la purga de 700 bar se abre durante la fracción del periodo indicada por el ciclo de trabajo, durante la duración total. 100% la mantiene abierta; 0 ms omite la purga. Los flancos siguen el periodo del lazo de control.",
     admin_homing_duration: "Duración de puesta en referencia (arranque)",
     admin_cooling_ventilation: "Refrigeración / Ventilación",
     admin_vent_fan_off_delay: "Retardo de apagado del ventilador de extracción",
@@ -352,6 +359,7 @@ const I18N = {
     opt_storage_tank_bank: "banco de depósitos de almacenamiento", opt_between_ab_cd: "entre AB y CD",
     opt_final_delivery: "suministro final", opt_hydraulic_oil: "aceite hidráulico",
     opt_pump1: "bomba 1", opt_pump2: "bomba 2", opt_vent_fan: "ventilador de extracción", opt_cooling_fan: "ventilador de refrigeración",
+    opt_h2_input: "entrada de hidrógeno", opt_h2_out700: "salida 700 bar", opt_h2_out350: "salida 350 bar",
     opt_hydraulic_oil_level: "nivel de aceite hidráulico", opt_hydrogen_detected: "detector de hidrógeno",
     opt_motor1_powered: "motor 1 energizado", opt_motor2_powered: "motor 2 energizado",
     opt_stage1_direction: "dirección Etapa 1",
@@ -421,6 +429,7 @@ const I18N = {
 
   fr: {
     admin_has_700: "Le système dispose d'un pistolet 700 bar", admin_has_700_hint: "décochez pour un système 350 bar uniquement : l'option 700 bar est masquée et les remplissages sont limités à 350 bar.", admin_nozzle_sensors: "Utiliser les capteurs de proximité des pistolets", admin_nozzle_sensors_hint: "sélectionne le pistolet automatiquement via les entrées numériques Nozzle350InUse/Nozzle700InUse (1 = décroché) au lieu d'un bouton. Un seul pistolet doit être décroché pour démarrer.", opt_nozzle350_in_use: "pistolet 350 bar décroché", opt_nozzle700_in_use: "pistolet 700 bar décroché", admin_nozzle_lifted: "Décroché", admin_nozzle_returned: "Raccroché", diag_input_nozzle350: "Pistolet 350 bar", diag_input_nozzle700: "Pistolet 700 bar", idx_nozzle_auto_hint: "Sélectionné automatiquement d'après le pistolet décroché.",
+    idx_nozzle_select_hint: "Sélectionnez 350 bar ou 700 bar pour démarrer.",
     nav_diagnostics: "Diagnostic", nav_admin: "Admin / Config", nav_dashboard: "Tableau de bord",
     nav_api_docs: "Documentation API", nav_history: "Historique",
 
@@ -485,6 +494,7 @@ const I18N = {
     diag_valve_s2_dir: "Direction Étage 2", diag_valve_s2_pulse: "Décharge Étage 2", diag_valve_vent: "Vanne d'évent",
     diag_valve_pump1: "Pompe 1", diag_valve_pump2: "Pompe 2",
     diag_valve_vent_fan: "Ventilateur d'extraction", diag_valve_cooling_fan: "Ventilateur de refroidissement",
+    diag_valve_h2_input: "Entrée hydrogène", diag_valve_h2_out700: "Sortie 700 bar", diag_valve_h2_out350: "Sortie 350 bar",
 
     admin_page_title: "Admin / Configuration", admin_back_dashboard: "Retour au tableau de bord",
     admin_system_branding: "Identité du système",
@@ -508,6 +518,7 @@ const I18N = {
     admin_tank_volume: "Volume du banc de réservoirs", admin_tank_nominal_pressure: "Pression nominale du réservoir",
     admin_tank_nominal_temp: "Température nominale du réservoir",
     admin_vent_duration: "Durée d'évacuation (fin à 700 bar)",
+    admin_vent_duration_pulsed: "Durée des impulsions d'évent 700 bar (après chaque remplissage)", admin_vent_period: "Période d'impulsion de l'évent", admin_vent_duty: "Rapport cyclique de l'évent", admin_vent_hint: "Uniquement sur les systèmes avec option 700 bar : après chaque remplissage terminé, les trois vannes d'hydrogène se ferment, puis l'évent 700 bar s'ouvre pendant la part de chaque période fixée par le rapport cyclique, pendant la durée totale. 100 % le maintient ouvert ; 0 ms supprime l'évacuation. Les fronts suivent la période de la boucle de contrôle.",
     admin_homing_duration: "Durée de mise en référence (démarrage)",
     admin_cooling_ventilation: "Refroidissement / Ventilation",
     admin_vent_fan_off_delay: "Délai d'arrêt du ventilateur d'extraction",
@@ -558,6 +569,7 @@ const I18N = {
     opt_storage_tank_bank: "banc de réservoirs de stockage", opt_between_ab_cd: "entre AB et CD",
     opt_final_delivery: "livraison finale", opt_hydraulic_oil: "huile hydraulique",
     opt_pump1: "pompe 1", opt_pump2: "pompe 2", opt_vent_fan: "ventilateur d'extraction", opt_cooling_fan: "ventilateur de refroidissement",
+    opt_h2_input: "entrée hydrogène", opt_h2_out700: "sortie 700 bar", opt_h2_out350: "sortie 350 bar",
     opt_hydraulic_oil_level: "niveau d'huile hydraulique", opt_hydrogen_detected: "détecteur d'hydrogène",
     opt_motor1_powered: "moteur 1 alimenté", opt_motor2_powered: "moteur 2 alimenté",
     opt_stage1_direction: "direction Étage 1",
@@ -627,6 +639,7 @@ const I18N = {
 
   de: {
     admin_has_700: "System hat eine 700-bar-Zapfpistole", admin_has_700_hint: "für ein reines 350-bar-System deaktivieren: die 700-bar-Option wird ausgeblendet und Betankungen auf 350 bar begrenzt.", admin_nozzle_sensors: "Näherungssensoren der Zapfpistolen verwenden", admin_nozzle_sensors_hint: "wählt die Zapfpistole automatisch über die Digitaleingänge Nozzle350InUse/Nozzle700InUse (1 = abgenommen) statt per Taste. Zum Start muss genau eine Zapfpistole abgenommen sein.", opt_nozzle350_in_use: "350-bar-Zapfpistole abgenommen", opt_nozzle700_in_use: "700-bar-Zapfpistole abgenommen", admin_nozzle_lifted: "Abgenommen", admin_nozzle_returned: "Eingehängt", diag_input_nozzle350: "Zapfpistole 350 bar", diag_input_nozzle700: "Zapfpistole 700 bar", idx_nozzle_auto_hint: "Automatisch anhand der abgenommenen Zapfpistole gewählt.",
+    idx_nozzle_select_hint: "350 bar oder 700 bar wählen, um zu starten.",
     nav_diagnostics: "Diagnose", nav_admin: "Admin / Konfig", nav_dashboard: "Übersicht",
     nav_api_docs: "API-Dokumentation", nav_history: "Verlauf",
 
@@ -690,6 +703,7 @@ const I18N = {
     diag_valve_s2_dir: "Richtung Stufe 2", diag_valve_s2_pulse: "Entlastung Stufe 2", diag_valve_vent: "Entlüftungsventil",
     diag_valve_pump1: "Pumpe 1", diag_valve_pump2: "Pumpe 2",
     diag_valve_vent_fan: "Lüfter", diag_valve_cooling_fan: "Kühlgebläse",
+    diag_valve_h2_input: "Wasserstoffeingang", diag_valve_h2_out700: "Ausgang 700 bar", diag_valve_h2_out350: "Ausgang 350 bar",
 
     admin_page_title: "Admin / Konfiguration", admin_back_dashboard: "Zurück zur Übersicht",
     admin_system_branding: "Systembranding",
@@ -712,6 +726,7 @@ const I18N = {
     admin_max_sync_lead: "Maximaler Synchronisationsvorsprung", admin_tank_vent: "Tank & Entlüftung",
     admin_tank_volume: "Tankbank-Volumen", admin_tank_nominal_pressure: "Nenndruck des Tanks",
     admin_tank_nominal_temp: "Nenntemperatur des Tanks", admin_vent_duration: "Entlüftungsdauer (Abschluss bei 700 bar)",
+    admin_vent_duration_pulsed: "Impulsdauer der 700-bar-Entlüftung (nach jeder Betankung)", admin_vent_period: "Entlüftungs-Impulsperiode", admin_vent_duty: "Entlüftungs-Tastverhältnis", admin_vent_hint: "Nur bei Systemen mit 700-bar-Option: nach jeder abgeschlossenen Betankung schließen alle drei Wasserstoffventile, danach wird die 700-bar-Entlüftung für den Tastverhältnis-Anteil jeder Periode über die Gesamtdauer geöffnet. 100 % hält sie offen; 0 ms überspringt die Entlüftung. Die Flanken folgen der Abtastperiode des Regelkreises.",
     admin_homing_duration: "Referenzfahrt-Dauer (Start)",
     admin_cooling_ventilation: "Kühlung / Belüftung",
     admin_vent_fan_off_delay: "Abschaltverzögerung Lüfter",
@@ -762,6 +777,7 @@ const I18N = {
     opt_storage_tank_bank: "Speichertankbank", opt_between_ab_cd: "zwischen AB und CD",
     opt_final_delivery: "Endabgabe", opt_hydraulic_oil: "Hydrauliköl",
     opt_pump1: "Pumpe 1", opt_pump2: "Pumpe 2", opt_vent_fan: "Lüfter", opt_cooling_fan: "Kühlgebläse",
+    opt_h2_input: "Wasserstoffeingang", opt_h2_out700: "Ausgang 700 bar", opt_h2_out350: "Ausgang 350 bar",
     opt_hydraulic_oil_level: "Hydraulikölstand", opt_hydrogen_detected: "Wasserstoffdetektor",
     opt_motor1_powered: "Motor 1 versorgt", opt_motor2_powered: "Motor 2 versorgt",
     opt_stage1_direction: "Richtung Stufe 1",
@@ -831,6 +847,7 @@ const I18N = {
 
   pt: {
     admin_has_700: "O sistema tem bico de 700 bar", admin_has_700_hint: "desmarque para um sistema só de 350 bar: a opção de 700 bar fica oculta e os abastecimentos limitados a 350 bar.", admin_nozzle_sensors: "Usar sensores de proximidade dos bicos", admin_nozzle_sensors_hint: "seleciona o bico automaticamente pelas entradas digitais Nozzle350InUse/Nozzle700InUse (1 = levantado) em vez de um botão. Tem de haver exatamente um bico levantado para iniciar.", opt_nozzle350_in_use: "bico de 350 bar levantado", opt_nozzle700_in_use: "bico de 700 bar levantado", admin_nozzle_lifted: "Levantado", admin_nozzle_returned: "Pousado", diag_input_nozzle350: "Bico 350 bar", diag_input_nozzle700: "Bico 700 bar", idx_nozzle_auto_hint: "Selecionado automaticamente pelo bico levantado.",
+    idx_nozzle_select_hint: "Selecione 350 bar ou 700 bar para iniciar.",
     nav_diagnostics: "Diagnóstico", nav_admin: "Admin / Config", nav_dashboard: "Painel",
     nav_api_docs: "Documentação da API", nav_history: "Histórico",
 
@@ -895,6 +912,7 @@ const I18N = {
     diag_valve_s2_dir: "Direção Estágio 2", diag_valve_s2_pulse: "Alívio Estágio 2", diag_valve_vent: "Válvula de purga",
     diag_valve_pump1: "Bomba 1", diag_valve_pump2: "Bomba 2",
     diag_valve_vent_fan: "Ventilador de extração", diag_valve_cooling_fan: "Ventilador de refrigeração",
+    diag_valve_h2_input: "Entrada de hidrogénio", diag_valve_h2_out700: "Saída 700 bar", diag_valve_h2_out350: "Saída 350 bar",
 
     admin_page_title: "Admin / Configuração", admin_back_dashboard: "Voltar ao painel",
     admin_system_branding: "Identidade do sistema",
@@ -918,6 +936,7 @@ const I18N = {
     admin_tank_volume: "Volume do banco de reservatórios", admin_tank_nominal_pressure: "Pressão nominal do reservatório",
     admin_tank_nominal_temp: "Temperatura nominal do reservatório",
     admin_vent_duration: "Duração da purga (conclusão a 700 bar)",
+    admin_vent_duration_pulsed: "Duração dos impulsos de purga de 700 bar (após cada abastecimento)", admin_vent_period: "Período do impulso de purga", admin_vent_duty: "Ciclo de trabalho da purga", admin_vent_hint: "Só em sistemas com opção de 700 bar: após cada abastecimento concluído as três válvulas de hidrogénio fecham e a purga de 700 bar abre durante a fração de cada período dada pelo ciclo de trabalho, durante a duração total. 100% mantém-na aberta; 0 ms omite a purga. Os flancos seguem o período do ciclo de controlo.",
     admin_homing_duration: "Duração da referenciação (arranque)",
     admin_cooling_ventilation: "Arrefecimento / Ventilação",
     admin_vent_fan_off_delay: "Atraso de desligamento do ventilador de extração",
@@ -968,6 +987,7 @@ const I18N = {
     opt_storage_tank_bank: "banco de reservatórios de armazenamento", opt_between_ab_cd: "entre AB e CD",
     opt_final_delivery: "entrega final", opt_hydraulic_oil: "óleo hidráulico",
     opt_pump1: "bomba 1", opt_pump2: "bomba 2", opt_vent_fan: "ventilador de extração", opt_cooling_fan: "ventilador de refrigeração",
+    opt_h2_input: "entrada de hidrogénio", opt_h2_out700: "saída 700 bar", opt_h2_out350: "saída 350 bar",
     opt_hydraulic_oil_level: "nível de óleo hidráulico", opt_hydrogen_detected: "detetor de hidrogénio",
     opt_motor1_powered: "motor 1 energizado", opt_motor2_powered: "motor 2 energizado",
     opt_stage1_direction: "direção Estágio 1",

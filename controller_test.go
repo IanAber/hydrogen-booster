@@ -67,7 +67,9 @@ func TestStartRejectsMalformedCustomerCode(t *testing.T) {
 // gating SimulatedIO's physics on Controller telling it whether a job is
 // actually running (see RunnableIO in io.go).
 func TestDeliveredMassStopsAfterJobCompletes(t *testing.T) {
-	live := NewLiveConfig(DefaultConfig())
+	cfg := DefaultConfig()
+	cfg.Nozzles.Has700Bar = false // no vent phase - completes straight from target reached
+	live := NewLiveConfig(cfg)
 	io := NewSimulatedIO()
 	defer io.Close()
 	c := NewController(live, io)
@@ -425,6 +427,7 @@ func newTestDispenseStore(t *testing.T) *DispenseStore {
 func TestCompletedJobIsRecordedWithCustomerNotCode(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.MassMeasurementEnabled = true
+	cfg.Nozzles.Has700Bar = false // no vent phase
 	live := NewLiveConfig(cfg)
 	io := NewSimulatedIO()
 	defer io.Close()
@@ -480,7 +483,9 @@ func TestCompletedJobIsRecordedWithCustomerNotCode(t *testing.T) {
 // - it's a tank pressure differential estimate, not a scale reading,
 // and shouldn't be handed to a billing/accounting system as fact.
 func TestCompletedJobIsNotRecordedWhenMassMeasurementDisabled(t *testing.T) {
-	live := NewLiveConfig(DefaultConfig()) // MassMeasurementEnabled: false
+	cfg := DefaultConfig()        // MassMeasurementEnabled: false
+	cfg.Nozzles.Has700Bar = false // no vent phase
+	live := NewLiveConfig(cfg)
 	io := NewSimulatedIO()
 	defer io.Close()
 	c := NewController(live, io)

@@ -262,8 +262,15 @@
         <div class="field"><label><span data-i18n="admin_tank_nominal_temp">Tank nominal temp</span><span class="unit">&deg;C</span></label>
           <input type="number" id="tankT" step="1"></div>
       </div>
-      <div class="field"><label><span data-i18n="admin_vent_duration">Vent duration (700 bar completion)</span><span class="unit">ms</span></label>
+      <div class="field"><label><span data-i18n="admin_vent_duration_pulsed">700 bar vent pulse duration (after each fill)</span><span class="unit">ms</span></label>
         <input type="number" id="ventDur" min="0" step="100"></div>
+      <div class="row2">
+        <div class="field"><label><span data-i18n="admin_vent_period">Vent pulse period</span><span class="unit">ms</span></label>
+          <input type="number" id="ventPeriod" min="1" step="100"></div>
+        <div class="field"><label><span data-i18n="admin_vent_duty">Vent duty cycle</span><span class="unit">%</span></label>
+          <input type="number" id="ventDuty" min="1" max="100" step="1"></div>
+      </div>
+      <p class="hint" data-i18n="admin_vent_hint">Only on systems with the 700 bar option: after every completed fill all three hydrogen valves close, then the 700 bar vent is pulsed open for the duty cycle share of each period, for the total duration. 100% holds it open; 0 ms duration skips venting. Pulse edges follow the control loop poll period.</p>
       <div class="field"><label><span data-i18n="admin_homing_duration">Homing duration (startup)</span><span class="unit">ms</span></label>
         <input type="number" id="homingDur" min="0" step="100"></div>
       <div class="field"><label><span data-i18n="admin_pressure_blank">Pressure blanking after any valve switch</span><span class="unit">ms</span></label>
@@ -618,6 +625,9 @@ function valveOptions() {
     { value: 'Pump2', label: 'Pump2 - ' + t('opt_pump2') },
     { value: 'VentFan', label: 'VentFan - ' + t('opt_vent_fan') },
     { value: 'CoolingFan', label: 'CoolingFan - ' + t('opt_cooling_fan') },
+    { value: 'H2Input', label: 'H2Input - ' + t('opt_h2_input') },
+    { value: 'H2Output700', label: 'H2Output700 - ' + t('opt_h2_out700') },
+    { value: 'H2Output350', label: 'H2Output350 - ' + t('opt_h2_out350') },
   ];
 }
 
@@ -821,6 +831,8 @@ async function load() {
     setv('tankP', c.tank.nominalPressureBar);
     setv('tankT', c.tank.nominalTempC);
     setv('ventDur', c.vent.durationMs);
+    setv('ventPeriod', c.vent.pulsePeriodMs);
+    setv('ventDuty', c.vent.dutyCyclePercent);
     setv('homingDur', c.homing.durationMs);
     setv('ventFanOffDelay', c.ventFan.offDelayMs);
     setv('coolingFanSetpoint', c.coolingFan.setpointC);
@@ -935,7 +947,7 @@ async function apply(persist) {
       nominalPressureBar: num('tankP'),
       nominalTempC: num('tankT'),
     },
-    vent: { durationMs: int('ventDur') },
+    vent: { durationMs: int('ventDur'), pulsePeriodMs: int('ventPeriod'), dutyCyclePercent: num('ventDuty') },
     canModule: {
       interface: v('canIface'),
       requestId: v('canReqId'),
