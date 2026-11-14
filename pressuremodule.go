@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"math"
 	"sync"
 	"time"
 )
@@ -238,7 +239,8 @@ func (m *PressureModule) readForIO(sensor SensorInput) (value float64, handled b
 		v, ok := m.ReadPressureBar(sensor)
 		return v, ok, nil
 	}
-	if _, assigned := m.assignedChannel(cfg, sensor); !assigned {
+	idx, assigned := m.assignedChannel(cfg, sensor)
+	if !assigned {
 		return 0, true, msgErr("not_assigned_can", nil, "not assigned to an enabled CAN input channel")
 	}
 	maxAge := sensorMaxAge(snap.Safety.SensorMaxAge, cfg.PollPeriod+cfg.ResponseTimeout)
@@ -248,7 +250,45 @@ func (m *PressureModule) readForIO(sensor SensorInput) (value float64, handled b
 	if err := liveReadingErr(has, m.lastUpdate, m.liveSince, maxAge, m.lastErr); err != nil {
 		return 0, true, err
 	}
+	if err := loopSignalErr(cfg.Channels[idx], m.raw[idx]); err != nil {
+		return 0, true, err
+	}
 	return v, true, nil
+}
+
+// 4-20mA loop fault thresholds (NAMUR NE43): a healthy transmitter
+// stays within 3.8-20.5 mA, so below 3.6 mA means a broken wire or dead
+// transmitter and above 21 mA a short circuit or failed transmitter.
+const (
+	loopMinMilliAmps = 3.6
+	loopMaxMilliAmps = 21.0
+)
+
+// LoopMilliAmps converts a raw reading to loop current, taking this
+// channel's calibration points to be 4 mA (low) and 20 mA (high).
+func (c CanChannelConfig) LoopMilliAmps(raw int) float64 {
+	if c.CalHighRaw == c.CalLowRaw {
+		return math.NaN()
+	}
+	return 4 + 16*float64(raw-c.CalLowRaw)/float64(c.CalHighRaw-c.CalLowRaw)
+}
+
+// loopSignalErr reports a 4-20mA loop fault on ch's raw reading - the
+// value it converts to is meaningless, so the sensor counts as
+// unreadable (an emergency stop and a latched pressure sensor fault).
+func loopSignalErr(ch CanChannelConfig, raw int) error {
+	mA := ch.LoopMilliAmps(raw)
+	if math.IsNaN(mA) {
+		return nil // no usable calibration - config validation refuses this anyway
+	}
+	params := map[string]any{"mA": fmt.Sprintf("%.2f", mA)}
+	switch {
+	case mA < loopMinMilliAmps:
+		return msgErr("loop_wire_break", params, "signal %.2f mA is below %.1f mA - wire break or failed transmitter", mA, loopMinMilliAmps)
+	case mA > loopMaxMilliAmps:
+		return msgErr("loop_over_range", params, "signal %.2f mA is above %.1f mA - short circuit or failed transmitter", mA, loopMaxMilliAmps)
+	}
+	return nil
 }
 
 // SetSimValue adjusts one channel's simulated value in real time (e.g.

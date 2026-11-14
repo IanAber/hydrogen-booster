@@ -970,7 +970,20 @@ function renderCanRowReadings() {
       bar = highRaw === lowRaw ? lowBar : lowBar + (ch.raw - lowRaw) / (highRaw - lowRaw) * (highBar - lowBar);
     }
     const barStr = Number.isFinite(bar) ? `${bar.toFixed(2)} ${t('admin_bar_unit')}` : '--';
-    cell.innerHTML = `${barStr} <span class="hint">(${t('admin_raw_prefix')} ${ch.raw})</span>`;
+    // Loop current, taking the row's low/high calibration points as
+    // 4 mA and 20 mA - below 3.6 mA or above 21 mA is a loop fault
+    // (see loopSignalErr in pressuremodule.go).
+    let mAStr = '';
+    if (Number.isFinite(lowRaw) && Number.isFinite(highRaw) && highRaw !== lowRaw) {
+      const mA = 4 + 16 * (ch.raw - lowRaw) / (highRaw - lowRaw);
+      mAStr = `, ${mA.toFixed(2)} mA`;
+      if (mA < 3.6 || mA > 21) {
+        const fault = t(mA < 3.6 ? 'admin_loop_wire_break' : 'admin_loop_over_range');
+        cell.innerHTML = `<span class="comms-bad">${t('admin_fault_word')} - ${fault} (${mA.toFixed(2)} mA)</span> <span class="hint">(${t('admin_raw_prefix')} ${ch.raw})</span>`;
+        continue;
+      }
+    }
+    cell.innerHTML = `${barStr} <span class="hint">(${t('admin_raw_prefix')} ${ch.raw}${mAStr})</span>`;
   }
 }
 

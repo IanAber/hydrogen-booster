@@ -196,3 +196,64 @@ func TestPressureStatusReportsPerChannelLiveReading(t *testing.T) {
 		t.Errorf("stale channel 0 = %+v, want not ok with a reason", ch)
 	}
 }
+
+// A 4-20mA loop reading below 3.6 mA (wire break) or above 21 mA (short
+// circuit) makes that pressure sensor unreadable, with the calibration
+// points taken as 4 mA and 20 mA.
+func TestPressureLoopFaultDetection(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.CanModule.LiveEnabled = true
+	// Channel 0 (Hyd1Pressure): 4 mA = raw 4000 = 0 bar, 20 mA = raw 20000 = 250 bar.
+	cfg.CanModule.Channels[0].CalLowRaw, cfg.CanModule.Channels[0].CalLowBar = 4000, 0
+	cfg.CanModule.Channels[0].CalHighRaw, cfg.CanModule.Channels[0].CalHighBar = 20000, 250
+	pm := NewPressureModule(NewLiveConfig(cfg), nil)
+	pm.liveSince = time.Now().Add(-time.Minute)
+
+	for _, tc := range []struct {
+		raw      int
+		wantCode string // "" = a good reading
+	}{
+		{0, "loop_wire_break"},    // 0 mA - wire break
+		{3599, "loop_wire_break"}, // 3.599 mA
+		{3600, ""},                // exactly 3.6 mA is still allowed
+		{4000, ""},                // 4 mA, 0 bar
+		{20000, ""},               // 20 mA, full scale
+		{21000, ""},               // exactly 21 mA
+		{21001, "loop_over_range"},
+		{65535, "loop_over_range"},
+	} {
+		pm.mu.Lock()
+		pm.raw[0] = tc.raw
+		pm.barLive[Hyd1Pressure] = cfg.CanModule.Channels[0].ToBar(tc.raw)
+		pm.lastUpdate = time.Now()
+		pm.mu.Unlock()
+
+		_, handled, err := pm.readForIO(Hyd1Pressure)
+		if !handled {
+			t.Fatalf("raw %d: not handled", tc.raw)
+		}
+		if got := ""; err != nil {
+			got = messageOf(err).Code
+			if got != tc.wantCode {
+				t.Errorf("raw %d: error %v (code %q), want %q", tc.raw, err, got, tc.wantCode)
+			}
+		} else if tc.wantCode != "" {
+			t.Errorf("raw %d: no error, want %q", tc.raw, tc.wantCode)
+		}
+	}
+}
+
+// The loop check uses each row's own calibration, including an inverted
+// one (raw falls as pressure rises).
+func TestLoopMilliAmpsFollowsCalibration(t *testing.T) {
+	ch := CanChannelConfig{CalLowRaw: 50000, CalHighRaw: 10000}
+	if mA := ch.LoopMilliAmps(50000); mA != 4 {
+		t.Errorf("low point = %v mA, want 4", mA)
+	}
+	if mA := ch.LoopMilliAmps(10000); mA != 20 {
+		t.Errorf("high point = %v mA, want 20", mA)
+	}
+	if err := loopSignalErr(ch, 60000); err == nil { // 0 mA side
+		t.Error("expected a wire break beyond the low point")
+	}
+}
