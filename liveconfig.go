@@ -799,6 +799,7 @@ func tempModuleFromDTO(base TempModuleConfig, dto TempModuleConfigDTO) (TempModu
 	}
 
 	seen := map[SensorInput]bool{}
+	seenDevice := map[string]int{} // DeviceID -> channel index
 	var channels [TempChannelCount]TempChannelConfig
 	for i, chDto := range dto.Channels {
 		ch := TempChannelConfig{Enabled: chDto.Enabled, DeviceID: strings.TrimSpace(chDto.DeviceID)}
@@ -812,6 +813,13 @@ func tempModuleFromDTO(base TempModuleConfig, dto TempModuleConfigDTO) (TempModu
 			}
 			seen[s] = true
 			ch.Assigned = s
+			// One physical sensor can't stand in for two readings.
+			if ch.DeviceID != "" {
+				if j, dup := seenDevice[ch.DeviceID]; dup {
+					return base, fmt.Errorf("temperature channels %d and %d both use 1-Wire device %s - each temperature needs its own sensor", j, i, ch.DeviceID)
+				}
+				seenDevice[ch.DeviceID] = i
+			}
 		}
 		channels[i] = ch
 	}

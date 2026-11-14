@@ -54,7 +54,7 @@
   }
   #canChannelRows td, #tempChannelRows td, #relayChannelRows td, #digitalInputRows td, #ledRows td { padding: 4px 4px; }
   #ledRows select { padding: 5px 6px; font-size: 13px; }
-  #ledRows select.dup { border-color: var(--bad); outline: 1px solid var(--bad); }
+  table select.dup { border-color: var(--bad); outline: 1px solid var(--bad); }
   #canChannelRows input[type=number] { padding: 5px 6px; font-size: 13px; }
   #canChannelRows input[type=checkbox], #tempChannelRows input[type=checkbox], #relayChannelRows input[type=checkbox], #digitalInputRows input[type=checkbox] {
     width: 16px; height: 16px; accent-color: var(--accent);
@@ -337,6 +337,7 @@
           <th style="padding:6px 4px;" data-i18n="admin_low_bar">Low bar</th>
           <th style="padding:6px 4px;" data-i18n="admin_high_raw">High raw</th>
           <th style="padding:6px 4px;" data-i18n="admin_high_bar">High bar</th>
+          <th style="padding:6px 4px;" data-i18n="admin_live_reading">Live reading</th>
         </tr>
       </thead>
       <tbody id="canChannelRows"></tbody>
@@ -365,10 +366,10 @@
     <table style="width:100%; border-collapse:collapse; font-size:13px; margin-top:6px;">
       <thead>
         <tr style="color:var(--muted); text-align:left; border-bottom:1px solid var(--border);">
-          <th style="padding:6px 4px;" data-i18n="admin_ch">Ch</th>
           <th style="padding:6px 4px;" data-i18n="admin_enabled">Enabled</th>
           <th style="padding:6px 4px;" data-i18n="admin_assigned_to">Assigned to</th>
           <th style="padding:6px 4px;" data-i18n="admin_onewire_device">1-Wire device</th>
+          <th style="padding:6px 4px;" data-i18n="admin_live_reading">Live reading</th>
         </tr>
       </thead>
       <tbody id="tempChannelRows"></tbody>
@@ -397,7 +398,6 @@
     <table style="width:100%; border-collapse:collapse; font-size:13px; margin-top:6px;">
       <thead>
         <tr style="color:var(--muted); text-align:left; border-bottom:1px solid var(--border);">
-          <th style="padding:6px 4px;" data-i18n="admin_ch">Ch</th>
           <th style="padding:6px 4px;" data-i18n="admin_enabled">Enabled</th>
           <th style="padding:6px 4px;" data-i18n="admin_valve">Valve</th>
           <th style="padding:6px 4px;" data-i18n="admin_port">Relay</th>
@@ -423,7 +423,6 @@
     <table style="width:100%; border-collapse:collapse; font-size:13px; margin-top:6px;">
       <thead>
         <tr style="color:var(--muted); text-align:left; border-bottom:1px solid var(--border);">
-          <th style="padding:6px 4px;" data-i18n="admin_ch">Ch</th>
           <th style="padding:6px 4px;" data-i18n="admin_enabled">Enabled</th>
           <th style="padding:6px 4px;" data-i18n="admin_assigned_to">Assigned to</th>
           <th style="padding:6px 4px;" data-i18n="admin_port_gpio0">Connector</th>
@@ -627,13 +626,32 @@ function buildTempChannelRows(channels) {
     ).join('');
 
     tr.innerHTML = `
-      <td>${i}</td>
       <td><input type="checkbox" id="tempCh${i}en" ${ch.enabled ? 'checked' : ''}></td>
       <td><select id="tempCh${i}assigned">${opts}</select></td>
-      <td><select id="tempCh${i}device">${deviceOptions}</select></td>
+      <td><select id="tempCh${i}device" onchange="markDuplicateTempDevices(); renderTempRowReadings()">${deviceOptions}</select></td>
+      <td id="tempCh${i}reading" style="white-space:nowrap; font-variant-numeric:tabular-nums;">--</td>
     `;
+    tr.querySelector(`#tempCh${i}en`).addEventListener('change', () => { markDuplicateTempDevices(); renderTempRowReadings(); });
     tbody.appendChild(tr);
   });
+  markDuplicateTempDevices();
+  renderTempRowReadings();
+}
+
+// markDuplicateTempDevices outlines every enabled temperature channel
+// using the same 1-Wire device as another and returns whether any do -
+// one physical sensor can't stand in for two readings.
+function markDuplicateTempDevices() {
+  const rows = readTempChannelRows();
+  const counts = {};
+  rows.forEach(r => { if (r.enabled && r.deviceId) counts[r.deviceId] = (counts[r.deviceId] || 0) + 1; });
+  let dup = false;
+  rows.forEach((r, i) => {
+    const isDup = r.enabled && !!r.deviceId && counts[r.deviceId] > 1;
+    document.getElementById(`tempCh${i}device`).classList.toggle('dup', isDup);
+    dup = dup || isDup;
+  });
+  return dup;
 }
 
 function readTempChannelRows() {
@@ -693,13 +711,14 @@ function buildRelayChannelRows(channels) {
     ).join('');
 
     tr.innerHTML = `
-      <td>${i}</td>
       <td><input type="checkbox" id="relayCh${i}en" ${ch.enabled ? 'checked' : ''}></td>
       <td><select id="relayCh${i}assigned">${options}</select></td>
       <td><select id="relayCh${i}port">${portOptions}</select></td>
     `;
     tbody.appendChild(tr);
   });
+  tbody.onchange = markDuplicateAssignments;
+  markDuplicateAssignments();
 }
 
 function readRelayChannelRows() {
@@ -824,13 +843,14 @@ function buildDigitalInputRows(channels) {
     ).join('');
 
     tr.innerHTML = `
-      <td>${i}</td>
       <td><input type="checkbox" id="digitalCh${i}en" ${ch.enabled ? 'checked' : ''}></td>
       <td><select id="digitalCh${i}assigned">${options}</select></td>
       <td><select id="digitalCh${i}port">${portOptions}</select></td>
     `;
     tbody.appendChild(tr);
   });
+  tbody.onchange = markDuplicateAssignments;
+  markDuplicateAssignments();
 }
 
 function readDigitalInputRows() {
@@ -864,9 +884,94 @@ function buildCanChannelRows(channels) {
       <td><input type="number" id="canCh${i}lowBar" value="${ch.calLowBar}" step="0.1"></td>
       <td><input type="number" id="canCh${i}highRaw" value="${ch.calHighRaw}" step="1"></td>
       <td><input type="number" id="canCh${i}highBar" value="${ch.calHighBar}" step="0.1"></td>
+      <td id="canCh${i}reading" style="white-space:nowrap; font-variant-numeric:tabular-nums;">--</td>
     `;
+    // Recalculate this row's reading as the calibration is typed.
+    tr.querySelectorAll('input').forEach(el => el.addEventListener('input', renderCanRowReadings));
     tbody.appendChild(tr);
   });
+  tbody.onchange = markDuplicateAssignments;
+  markDuplicateAssignments();
+  renderCanRowReadings();
+}
+
+// markDuplicateFields outlines, among the enabled rows, every select
+// whose value (for each named field) is also used by another enabled
+// row, and returns whether any are. Element ids are
+// `${prefix}${row}${field}`; empty values aren't counted.
+function markDuplicateFields(rows, prefix, fields) {
+  let dup = false;
+  fields.forEach(field => {
+    const counts = {};
+    rows.forEach(r => { if (r.enabled && r[field] !== '') counts[r[field]] = (counts[r[field]] || 0) + 1; });
+    rows.forEach((r, i) => {
+      const el = document.getElementById(`${prefix}${i}${field}`);
+      if (!el) return;
+      const isDup = r.enabled && r[field] !== '' && counts[r[field]] > 1;
+      el.classList.toggle('dup', isDup);
+      dup = dup || isDup;
+    });
+  });
+  return dup;
+}
+
+// markDuplicateAssignments checks the relay, digital input and pressure
+// channel tables: each relay may drive only one function and each
+// function only one relay, likewise each digital input connector and
+// signal, and each pressure reading may come from only one CAN input.
+// Apply refuses to save while any are outlined (the server checks too).
+function markDuplicateAssignments() {
+  let dup = false;
+  if (document.getElementById('relayCh0en')) {
+    dup = markDuplicateFields(readRelayChannelRows(), 'relayCh', ['assigned', 'port']) || dup;
+  }
+  if (document.getElementById('digitalCh0en')) {
+    dup = markDuplicateFields(readDigitalInputRows(), 'digitalCh', ['assigned', 'port']) || dup;
+  }
+  if (document.getElementById('canCh0en')) {
+    dup = markDuplicateFields(readCanChannelRows(), 'canCh', ['assigned']) || dup;
+  }
+  return dup;
+}
+
+// lastCanStatus is the latest /api/can/status, kept so each row's live
+// reading can be recalculated as its calibration is edited.
+let lastCanStatus = null;
+
+// renderCanRowReadings shows, against each pressure channel row, the
+// live signal on that physical input converted with the calibration
+// currently typed into the row - before it's saved, so a calibration
+// can be checked against a reference gauge. With live data off it
+// shows the channel's simulated value instead.
+function renderCanRowReadings() {
+  const st = lastCanStatus;
+  for (let i = 0; i < 6; i++) {
+    const cell = document.getElementById(`canCh${i}reading`);
+    if (!cell) continue;
+    const ch = st && (st.channels || []).find(c => c.index === i);
+    if (!ch) { cell.textContent = '--'; continue; }
+    if (!st.liveEnabled) {
+      cell.innerHTML = ch.enabled
+        ? `${ch.bar.toFixed(2)} ${t('admin_bar_unit')} <span class="hint">(${t('admin_simulated')})</span>`
+        : '--';
+      continue;
+    }
+    if (!ch.ok) {
+      const span = document.createElement('span');
+      span.className = 'comms-bad';
+      span.textContent = t('admin_fault_word') + (ch.error ? ' - ' + ch.error : '');
+      cell.replaceChildren(span);
+      continue;
+    }
+    const num = id => parseFloat(document.getElementById(`canCh${i}${id}`).value);
+    const lowRaw = num('lowRaw'), lowBar = num('lowBar'), highRaw = num('highRaw'), highBar = num('highBar');
+    let bar = NaN;
+    if ([lowRaw, lowBar, highRaw, highBar].every(Number.isFinite)) {
+      bar = highRaw === lowRaw ? lowBar : lowBar + (ch.raw - lowRaw) / (highRaw - lowRaw) * (highBar - lowBar);
+    }
+    const barStr = Number.isFinite(bar) ? `${bar.toFixed(2)} ${t('admin_bar_unit')}` : '--';
+    cell.innerHTML = `${barStr} <span class="hint">(${t('admin_raw_prefix')} ${ch.raw})</span>`;
+  }
 }
 
 function readCanChannelRows() {
@@ -1021,6 +1126,16 @@ async function apply(persist) {
     msg.className = 'err';
     return;
   }
+  if (markDuplicateAssignments()) {
+    msg.textContent = t('admin_assign_duplicate');
+    msg.className = 'err';
+    return;
+  }
+  if (markDuplicateTempDevices()) {
+    msg.textContent = t('admin_temp_duplicate');
+    msg.className = 'err';
+    return;
+  }
 
   const body = {
     systemName: v('systemName'),
@@ -1162,6 +1277,8 @@ async function pollCanStatus() {
   try {
     const res = await fetch('/api/can/status');
     const st = await res.json();
+    lastCanStatus = st;
+    renderCanRowReadings();
 
     const commsEl = document.getElementById('canCommsStatus');
     const mode = st.liveEnabled ? t('common_live') : t('common_simulation');
@@ -1240,12 +1357,52 @@ function growDeviceDropdowns(devices) {
   });
 }
 
+// lastTempStatus is the latest /api/temp/status, kept so a row's live
+// reading can update the moment its device dropdown changes.
+let lastTempStatus = null;
+
+// renderTempRowReadings shows, against each temperature channel row,
+// what the device currently picked in that row reads - live from the
+// bus, even before the change is saved, so each physical sensor can be
+// identified (warm one by hand and watch which reading moves). With
+// live data off it shows the channel's simulated value instead.
+function renderTempRowReadings() {
+  const st = lastTempStatus;
+  for (let i = 0; i < 2; i++) {
+    const cell = document.getElementById(`tempCh${i}reading`);
+    if (!cell) continue;
+    if (!st) { cell.textContent = '--'; continue; }
+    const deviceId = document.getElementById(`tempCh${i}device`).value;
+    if (!st.liveEnabled) {
+      const ch = (st.channels || []).find(c => c.index === i);
+      cell.innerHTML = (ch && ch.enabled && ch.ok)
+        ? `${ch.tempC.toFixed(2)} &deg;C <span class="hint">(${t('admin_simulated')})</span>`
+        : '--';
+      continue;
+    }
+    if (!deviceId) { cell.textContent = '--'; continue; }
+    const d = (st.devices || []).find(x => x.deviceId === deviceId);
+    if (!d) {
+      cell.innerHTML = `<span class="hint">${t('admin_waiting_for_reading')}</span>`;
+    } else if (d.ok) {
+      cell.textContent = `${d.tempC.toFixed(2)} °C`;
+    } else {
+      const span = document.createElement('span');
+      span.className = 'comms-bad';
+      span.textContent = t('admin_fault_word') + (d.error ? ' - ' + d.error : '');
+      cell.replaceChildren(span);
+    }
+  }
+}
+
 async function pollTempStatus() {
   try {
     const res = await fetch('/api/temp/status');
     const st = await res.json();
 
     growDeviceDropdowns(st.availableDevices || []);
+    lastTempStatus = st;
+    renderTempRowReadings();
 
     const commsEl = document.getElementById('tempCommsStatus');
     const mode = st.liveEnabled ? t('common_live') : t('common_simulation');

@@ -45,7 +45,7 @@ const I18N = {
     cust_fill_to_pressure: "Fill to pressure", cust_fill_kg: "Fill KG",
     cust_show_code: "Show", cust_hide_code: "Hide", cust_welcome: "Welcome",
     cust_code_not_found: "Code not recognised",
-    cust_manual_mode_active: "Manual control is active - automatic fills are unavailable.",
+    cust_pressure_lockout: "Delivery unavailable - a pressure sensor has failed.", cust_sensors_lockout: "Delivery unavailable - temperature and pressure sensors have failed.", op_pressure_lockout: "Pressure sensor fault - deliveries are locked out. Check the sensor, its wiring and the CAN input module before clearing the fault.", op_sensors_lockout: "Temperature and pressure sensor faults - deliveries are locked out. Check the sensors and their wiring before clearing the fault.", cust_temp_lockout: "Delivery unavailable - a temperature sensor has failed.", cust_lockout_sub: "Please contact the site operator. Deliveries resume once the fault is fixed and cleared.", op_temp_lockout: "Temperature sensor fault - deliveries are locked out. Check the sensor and its wiring before clearing the fault.", cust_manual_mode_active: "Manual control is active - automatic fills are unavailable.",
 
     admin_change_password: "Change Admin Password",
     admin_change_password_hint: "Applies immediately - you'll be asked to sign in again with the new password.",
@@ -105,7 +105,7 @@ const I18N = {
     diag_valve_pump1: "Pump 1", diag_valve_pump2: "Pump 2",
     diag_valve_vent_fan: "Vent Fan", diag_valve_cooling_fan: "Cooling Fan",
     diag_valve_h2_input: "Hydrogen Input", diag_valve_h2_out700: "700 Bar Output", diag_valve_h2_out350: "350 Bar Output",
-    led_h2_inlet: "LED: H2 Inlet Active", led_350_active: "LED: 350Bar Active", led_700_active: "LED: 700Bar Active", led_vent_active: "LED: Vent Active", admin_leds_title: "Status LEDs (digital outputs)", admin_leds_hint: "Pick the digital output each indicator LED is wired to. Each LED needs its own output.", admin_led: "LED", admin_digital_output: "Output", admin_leds_duplicate: "Each status LED must be assigned to a different output - fix the outlined LEDs before saving.",
+    led_h2_inlet: "LED: H2 Inlet Active", led_350_active: "LED: 350Bar Active", led_700_active: "LED: 700Bar Active", led_vent_active: "LED: Vent Active", admin_leds_title: "Status LEDs (digital outputs)", admin_leds_hint: "Pick the digital output each indicator LED is wired to. Each LED needs its own output.", admin_led: "LED", admin_digital_output: "Output", admin_live_reading: "Live reading", admin_waiting_for_reading: "Waiting for reading...", admin_assign_duplicate: "Each relay, digital input and pressure sensor can only be used once - fix the outlined settings before saving.", admin_temp_duplicate: "Each temperature reading needs its own 1-Wire sensor - fix the outlined devices before saving.", admin_leds_duplicate: "Each status LED must be assigned to a different output - fix the outlined LEDs before saving.",
 
     admin_page_title: "Admin / Configuration", admin_back_dashboard: "Back to dashboard",
     admin_system_branding: "System Branding",
@@ -288,7 +288,7 @@ const I18N = {
     diag_valve_pump1: "Bomba 1", diag_valve_pump2: "Bomba 2",
     diag_valve_vent_fan: "Ventilador de extracción", diag_valve_cooling_fan: "Ventilador de refrigeración",
     diag_valve_h2_input: "Entrada de hidrógeno", diag_valve_h2_out700: "Salida 700 bar", diag_valve_h2_out350: "Salida 350 bar",
-    led_h2_inlet: "LED: Entrada H2 activa", led_350_active: "LED: 350 bar activo", led_700_active: "LED: 700 bar activo", led_vent_active: "LED: Purga activa", admin_leds_title: "LED de estado (salidas digitales)", admin_leds_hint: "Elija la salida digital a la que está conectado cada LED indicador. Cada LED necesita su propia salida.", admin_led: "LED", admin_digital_output: "Salida", admin_leds_duplicate: "Cada LED de estado debe asignarse a una salida distinta; corrija los LED resaltados antes de guardar.",
+    led_h2_inlet: "LED: Entrada H2 activa", led_350_active: "LED: 350 bar activo", led_700_active: "LED: 700 bar activo", led_vent_active: "LED: Purga activa", admin_leds_title: "LED de estado (salidas digitales)", admin_leds_hint: "Elija la salida digital a la que está conectado cada LED indicador. Cada LED necesita su propia salida.", admin_led: "LED", admin_digital_output: "Salida", admin_live_reading: "Lectura en vivo", admin_waiting_for_reading: "Esperando lectura...", admin_assign_duplicate: "Cada relé, entrada digital y sensor de presión solo puede usarse una vez; corrija los ajustes resaltados antes de guardar.", admin_temp_duplicate: "Cada lectura de temperatura necesita su propio sensor 1-Wire; corrija los dispositivos resaltados antes de guardar.", admin_leds_duplicate: "Cada LED de estado debe asignarse a una salida distinta; corrija los LED resaltados antes de guardar.",
 
     admin_page_title: "Admin / Configuración", admin_back_dashboard: "Volver al panel",
     admin_system_branding: "Identidad del sistema",
@@ -399,7 +399,7 @@ const I18N = {
     // Manual control page and API docs labels.
     nav_manual: "Control manual",
     admin_manual_link: "Control manual",
-    cust_manual_mode_active: "El control manual está activo: los llenados automáticos no están disponibles.",
+    cust_pressure_lockout: "Suministro no disponible: ha fallado un sensor de presión.", cust_sensors_lockout: "Suministro no disponible: han fallado sensores de temperatura y presión.", op_pressure_lockout: "Fallo del sensor de presión: suministros bloqueados. Revise el sensor, su cableado y el módulo de entradas CAN antes de borrar el fallo.", op_sensors_lockout: "Fallos de sensores de temperatura y presión: suministros bloqueados. Revise los sensores y su cableado antes de borrar el fallo.", cust_temp_lockout: "Suministro no disponible: ha fallado un sensor de temperatura.", cust_lockout_sub: "Póngase en contacto con el operador. El suministro se reanudará cuando se repare y se borre el fallo.", op_temp_lockout: "Fallo del sensor de temperatura: suministros bloqueados. Revise el sensor y su cableado antes de borrar el fallo.", cust_manual_mode_active: "El control manual está activo: los llenados automáticos no están disponibles.",
     manual_page_title: "Control manual de pistones",
     manual_mode_label: "Control manual",
     manual_enable_btn: "Activar control manual",
@@ -500,7 +500,7 @@ const I18N = {
     diag_valve_pump1: "Pompe 1", diag_valve_pump2: "Pompe 2",
     diag_valve_vent_fan: "Ventilateur d'extraction", diag_valve_cooling_fan: "Ventilateur de refroidissement",
     diag_valve_h2_input: "Entrée hydrogène", diag_valve_h2_out700: "Sortie 700 bar", diag_valve_h2_out350: "Sortie 350 bar",
-    led_h2_inlet: "LED : Entrée H2 active", led_350_active: "LED : 350 bar actif", led_700_active: "LED : 700 bar actif", led_vent_active: "LED : Évent actif", admin_leds_title: "LED d'état (sorties numériques)", admin_leds_hint: "Choisissez la sortie numérique à laquelle chaque LED est raccordée. Chaque LED a besoin de sa propre sortie.", admin_led: "LED", admin_digital_output: "Sortie", admin_leds_duplicate: "Chaque LED d'état doit être affectée à une sortie différente - corrigez les LED encadrées avant d'enregistrer.",
+    led_h2_inlet: "LED : Entrée H2 active", led_350_active: "LED : 350 bar actif", led_700_active: "LED : 700 bar actif", led_vent_active: "LED : Évent actif", admin_leds_title: "LED d'état (sorties numériques)", admin_leds_hint: "Choisissez la sortie numérique à laquelle chaque LED est raccordée. Chaque LED a besoin de sa propre sortie.", admin_led: "LED", admin_digital_output: "Sortie", admin_live_reading: "Mesure en direct", admin_waiting_for_reading: "En attente de mesure...", admin_assign_duplicate: "Chaque relais, entrée numérique et capteur de pression ne peut être utilisé qu'une fois - corrigez les réglages encadrés avant d'enregistrer.", admin_temp_duplicate: "Chaque mesure de température a besoin de sa propre sonde 1-Wire - corrigez les appareils encadrés avant d'enregistrer.", admin_leds_duplicate: "Chaque LED d'état doit être affectée à une sortie différente - corrigez les LED encadrées avant d'enregistrer.",
 
     admin_page_title: "Admin / Configuration", admin_back_dashboard: "Retour au tableau de bord",
     admin_system_branding: "Identité du système",
@@ -611,7 +611,7 @@ const I18N = {
     // Manual control page and API docs labels.
     nav_manual: "Commande manuelle",
     admin_manual_link: "Commande manuelle",
-    cust_manual_mode_active: "La commande manuelle est active - les remplissages automatiques sont indisponibles.",
+    cust_pressure_lockout: "Distribution indisponible - un capteur de pression est défaillant.", cust_sensors_lockout: "Distribution indisponible - des capteurs de température et de pression sont défaillants.", op_pressure_lockout: "Défaut de capteur de pression - distributions bloquées. Vérifiez le capteur, son câblage et le module d'entrées CAN avant d'acquitter le défaut.", op_sensors_lockout: "Défauts de capteurs de température et de pression - distributions bloquées. Vérifiez les capteurs et leur câblage avant d'acquitter le défaut.", cust_temp_lockout: "Distribution indisponible - une sonde de température est défaillante.", cust_lockout_sub: "Veuillez contacter l'opérateur du site. La distribution reprendra une fois le défaut réparé et acquitté.", op_temp_lockout: "Défaut de sonde de température - distributions bloquées. Vérifiez la sonde et son câblage avant d'acquitter le défaut.", cust_manual_mode_active: "La commande manuelle est active - les remplissages automatiques sont indisponibles.",
     manual_page_title: "Commande manuelle des pistons",
     manual_mode_label: "Commande manuelle",
     manual_enable_btn: "Activer la commande manuelle",
@@ -711,7 +711,7 @@ const I18N = {
     diag_valve_pump1: "Pumpe 1", diag_valve_pump2: "Pumpe 2",
     diag_valve_vent_fan: "Lüfter", diag_valve_cooling_fan: "Kühlgebläse",
     diag_valve_h2_input: "Wasserstoffeingang", diag_valve_h2_out700: "Ausgang 700 bar", diag_valve_h2_out350: "Ausgang 350 bar",
-    led_h2_inlet: "LED: H2-Einlass aktiv", led_350_active: "LED: 350 bar aktiv", led_700_active: "LED: 700 bar aktiv", led_vent_active: "LED: Entlüftung aktiv", admin_leds_title: "Status-LEDs (Digitalausgänge)", admin_leds_hint: "Wählen Sie den Digitalausgang, an dem jede Anzeige-LED angeschlossen ist. Jede LED braucht einen eigenen Ausgang.", admin_led: "LED", admin_digital_output: "Ausgang", admin_leds_duplicate: "Jede Status-LED muss einem anderen Ausgang zugeordnet sein - korrigieren Sie die markierten LEDs vor dem Speichern.",
+    led_h2_inlet: "LED: H2-Einlass aktiv", led_350_active: "LED: 350 bar aktiv", led_700_active: "LED: 700 bar aktiv", led_vent_active: "LED: Entlüftung aktiv", admin_leds_title: "Status-LEDs (Digitalausgänge)", admin_leds_hint: "Wählen Sie den Digitalausgang, an dem jede Anzeige-LED angeschlossen ist. Jede LED braucht einen eigenen Ausgang.", admin_led: "LED", admin_digital_output: "Ausgang", admin_live_reading: "Live-Messwert", admin_waiting_for_reading: "Warte auf Messwert...", admin_assign_duplicate: "Jedes Relais, jeder Digitaleingang und jeder Drucksensor darf nur einmal verwendet werden - korrigieren Sie die markierten Einstellungen vor dem Speichern.", admin_temp_duplicate: "Jede Temperaturmessung braucht einen eigenen 1-Wire-Sensor - korrigieren Sie die markierten Geräte vor dem Speichern.", admin_leds_duplicate: "Jede Status-LED muss einem anderen Ausgang zugeordnet sein - korrigieren Sie die markierten LEDs vor dem Speichern.",
 
     admin_page_title: "Admin / Konfiguration", admin_back_dashboard: "Zurück zur Übersicht",
     admin_system_branding: "Systembranding",
@@ -821,7 +821,7 @@ const I18N = {
     // Manual control page and API docs labels.
     nav_manual: "Handsteuerung",
     admin_manual_link: "Handsteuerung",
-    cust_manual_mode_active: "Die Handsteuerung ist aktiv - automatische Betankungen sind nicht verfügbar.",
+    cust_pressure_lockout: "Abgabe nicht verfügbar - ein Drucksensor ist ausgefallen.", cust_sensors_lockout: "Abgabe nicht verfügbar - Temperatur- und Drucksensoren sind ausgefallen.", op_pressure_lockout: "Drucksensorfehler - Abgaben gesperrt. Prüfen Sie den Sensor, seine Verkabelung und das CAN-Eingangsmodul, bevor Sie den Fehler quittieren.", op_sensors_lockout: "Temperatur- und Drucksensorfehler - Abgaben gesperrt. Prüfen Sie die Sensoren und ihre Verkabelung, bevor Sie den Fehler quittieren.", cust_temp_lockout: "Abgabe nicht verfügbar - ein Temperatursensor ist ausgefallen.", cust_lockout_sub: "Bitte wenden Sie sich an den Betreiber. Die Abgabe ist wieder möglich, sobald der Fehler behoben und quittiert ist.", op_temp_lockout: "Temperatursensorfehler - Abgaben gesperrt. Prüfen Sie den Sensor und seine Verkabelung, bevor Sie den Fehler quittieren.", cust_manual_mode_active: "Die Handsteuerung ist aktiv - automatische Betankungen sind nicht verfügbar.",
     manual_page_title: "Manuelle Kolbensteuerung",
     manual_mode_label: "Handsteuerung",
     manual_enable_btn: "Handsteuerung aktivieren",
@@ -922,7 +922,7 @@ const I18N = {
     diag_valve_pump1: "Bomba 1", diag_valve_pump2: "Bomba 2",
     diag_valve_vent_fan: "Ventilador de extração", diag_valve_cooling_fan: "Ventilador de refrigeração",
     diag_valve_h2_input: "Entrada de hidrogénio", diag_valve_h2_out700: "Saída 700 bar", diag_valve_h2_out350: "Saída 350 bar",
-    led_h2_inlet: "LED: Entrada H2 ativa", led_350_active: "LED: 350 bar ativo", led_700_active: "LED: 700 bar ativo", led_vent_active: "LED: Purga ativa", admin_leds_title: "LEDs de estado (saídas digitais)", admin_leds_hint: "Escolha a saída digital a que cada LED indicador está ligado. Cada LED precisa da sua própria saída.", admin_led: "LED", admin_digital_output: "Saída", admin_leds_duplicate: "Cada LED de estado tem de ser atribuído a uma saída diferente - corrija os LEDs assinalados antes de guardar.",
+    led_h2_inlet: "LED: Entrada H2 ativa", led_350_active: "LED: 350 bar ativo", led_700_active: "LED: 700 bar ativo", led_vent_active: "LED: Purga ativa", admin_leds_title: "LEDs de estado (saídas digitais)", admin_leds_hint: "Escolha a saída digital a que cada LED indicador está ligado. Cada LED precisa da sua própria saída.", admin_led: "LED", admin_digital_output: "Saída", admin_live_reading: "Leitura em tempo real", admin_waiting_for_reading: "A aguardar leitura...", admin_assign_duplicate: "Cada relé, entrada digital e sensor de pressão só pode ser usado uma vez - corrija as definições destacadas antes de guardar.", admin_temp_duplicate: "Cada leitura de temperatura precisa do seu próprio sensor 1-Wire - corrija os dispositivos destacados antes de guardar.", admin_leds_duplicate: "Cada LED de estado tem de ser atribuído a uma saída diferente - corrija os LEDs assinalados antes de guardar.",
 
     admin_page_title: "Admin / Configuração", admin_back_dashboard: "Voltar ao painel",
     admin_system_branding: "Identidade do sistema",
@@ -1033,7 +1033,7 @@ const I18N = {
     // Manual control page and API docs labels.
     nav_manual: "Controlo manual",
     admin_manual_link: "Controlo manual",
-    cust_manual_mode_active: "O controlo manual está ativo - os abastecimentos automáticos não estão disponíveis.",
+    cust_pressure_lockout: "Abastecimento indisponível - falhou um sensor de pressão.", cust_sensors_lockout: "Abastecimento indisponível - falharam sensores de temperatura e pressão.", op_pressure_lockout: "Falha do sensor de pressão - abastecimentos bloqueados. Verifique o sensor, a cablagem e o módulo de entradas CAN antes de limpar a falha.", op_sensors_lockout: "Falhas de sensores de temperatura e pressão - abastecimentos bloqueados. Verifique os sensores e a cablagem antes de limpar a falha.", cust_temp_lockout: "Abastecimento indisponível - falhou um sensor de temperatura.", cust_lockout_sub: "Contacte o operador do local. O abastecimento será retomado quando a falha for reparada e limpa.", op_temp_lockout: "Falha do sensor de temperatura - abastecimentos bloqueados. Verifique o sensor e a cablagem antes de limpar a falha.", cust_manual_mode_active: "O controlo manual está ativo - os abastecimentos automáticos não estão disponíveis.",
     manual_page_title: "Controlo manual dos pistões",
     manual_mode_label: "Controlo manual",
     manual_enable_btn: "Ativar controlo manual",
@@ -1105,7 +1105,7 @@ const I18N_MESSAGES = {
 
     msg_manual_blocks_start: "Cannot start an automatic job while manual piston control is enabled",
     msg_job_already_running: "A job is already running",
-    msg_final_vent_running: "The final vent is in progress - wait for it to finish",
+    msg_pressure_sensor_lockout: "Delivery is unavailable after a pressure sensor fault - an operator must clear the fault first", msg_temp_sensor_lockout: "Delivery is unavailable after a temperature sensor fault - an operator must clear the fault first", msg_final_vent_running: "The final vent is in progress - wait for it to finish",
     msg_nozzle_invalid: "Nozzle must be 350 or 700 bar",
     msg_target_pressure_range: "Target pressure must be between 0 and {max} bar for the selected nozzle",
     msg_target_pressure_over_limit: "Target pressure exceeds the system safety limit of {limit} bar",
@@ -1149,7 +1149,7 @@ const I18N_MESSAGES = {
 
     msg_manual_blocks_start: "No se puede iniciar un trabajo automático con el control manual de pistones activado",
     msg_job_already_running: "Ya hay un trabajo en curso",
-    msg_final_vent_running: "La purga final está en curso; espere a que termine",
+    msg_pressure_sensor_lockout: "El suministro no está disponible tras un fallo del sensor de presión; un operador debe borrar el fallo primero", msg_temp_sensor_lockout: "El suministro no está disponible tras un fallo del sensor de temperatura; un operador debe borrar el fallo primero", msg_final_vent_running: "La purga final está en curso; espere a que termine",
     msg_nozzle_invalid: "La boquilla debe ser de 350 o 700 bar",
     msg_target_pressure_range: "La presión objetivo debe estar entre 0 y {max} bar para la boquilla seleccionada",
     msg_target_pressure_over_limit: "La presión objetivo supera el límite de seguridad del sistema de {limit} bar",
@@ -1193,7 +1193,7 @@ const I18N_MESSAGES = {
 
     msg_manual_blocks_start: "Impossible de lancer un cycle automatique lorsque la commande manuelle des pistons est activée",
     msg_job_already_running: "Un cycle est déjà en cours",
-    msg_final_vent_running: "L'évent final est en cours - attendez qu'il se termine",
+    msg_pressure_sensor_lockout: "La distribution est indisponible après un défaut de capteur de pression - un opérateur doit d'abord acquitter le défaut", msg_temp_sensor_lockout: "La distribution est indisponible après un défaut de sonde de température - un opérateur doit d'abord acquitter le défaut", msg_final_vent_running: "L'évent final est en cours - attendez qu'il se termine",
     msg_nozzle_invalid: "Le pistolet doit être de 350 ou 700 bar",
     msg_target_pressure_range: "La pression cible doit être comprise entre 0 et {max} bar pour le pistolet sélectionné",
     msg_target_pressure_over_limit: "La pression cible dépasse la limite de sécurité du système de {limit} bar",
@@ -1237,7 +1237,7 @@ const I18N_MESSAGES = {
 
     msg_manual_blocks_start: "Automatischer Auftrag kann bei aktivierter manueller Kolbensteuerung nicht gestartet werden",
     msg_job_already_running: "Es läuft bereits ein Auftrag",
-    msg_final_vent_running: "Die Endentlüftung läuft - bitte warten, bis sie abgeschlossen ist",
+    msg_pressure_sensor_lockout: "Nach einem Drucksensorfehler ist keine Abgabe möglich - ein Bediener muss den Fehler zuerst quittieren", msg_temp_sensor_lockout: "Nach einem Temperatursensorfehler ist keine Abgabe möglich - ein Bediener muss den Fehler zuerst quittieren", msg_final_vent_running: "Die Endentlüftung läuft - bitte warten, bis sie abgeschlossen ist",
     msg_nozzle_invalid: "Die Zapfpistole muss 350 oder 700 bar haben",
     msg_target_pressure_range: "Der Zieldruck muss für die gewählte Zapfpistole zwischen 0 und {max} bar liegen",
     msg_target_pressure_over_limit: "Der Zieldruck überschreitet die Sicherheitsgrenze des Systems von {limit} bar",
@@ -1281,7 +1281,7 @@ const I18N_MESSAGES = {
 
     msg_manual_blocks_start: "Não é possível iniciar um trabalho automático com o controlo manual dos pistões ativado",
     msg_job_already_running: "Já existe um trabalho em curso",
-    msg_final_vent_running: "A purga final está em curso - aguarde que termine",
+    msg_pressure_sensor_lockout: "O abastecimento não está disponível após uma falha do sensor de pressão - um operador tem de limpar a falha primeiro", msg_temp_sensor_lockout: "O abastecimento não está disponível após uma falha do sensor de temperatura - um operador tem de limpar a falha primeiro", msg_final_vent_running: "A purga final está em curso - aguarde que termine",
     msg_nozzle_invalid: "O bico deve ser de 350 ou 700 bar",
     msg_target_pressure_range: "A pressão alvo deve estar entre 0 e {max} bar para o bico selecionado",
     msg_target_pressure_over_limit: "A pressão alvo excede o limite de segurança do sistema de {limit} bar",

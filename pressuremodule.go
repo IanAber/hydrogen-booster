@@ -275,6 +275,13 @@ type PressureChannelStatus struct {
 	Assigned string  `json:"assigned,omitempty"`
 	Raw      int     `json:"raw"`
 	Bar      float64 `json:"bar"`
+	// Ok/Error (live data only): whether Raw is a current reading from
+	// the bus - false while waiting for the first response, or once the
+	// last good one is older than the sensor max age. Raw is reported
+	// for every channel while live, enabled or not, so an unassigned
+	// input's signal can be checked before it's put into service.
+	Ok    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
 }
 
 type PressureModuleStatus struct {
@@ -287,7 +294,8 @@ type PressureModuleStatus struct {
 }
 
 func (m *PressureModule) Status() PressureModuleStatus {
-	cfg := m.live.Snapshot().CanModule
+	snap := m.live.Snapshot()
+	cfg := snap.CanModule
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -299,9 +307,21 @@ func (m *PressureModule) Status() PressureModuleStatus {
 		t := m.lastUpdate
 		st.LastUpdate = &t
 	}
+	var liveErr error
+	if cfg.LiveEnabled {
+		maxAge := sensorMaxAge(snap.Safety.SensorMaxAge, cfg.PollPeriod+cfg.ResponseTimeout)
+		liveErr = liveReadingErr(!m.lastUpdate.IsZero(), m.lastUpdate, m.liveSince, maxAge, m.lastErr)
+	}
 	for i := 0; i < cfg.ChannelCount && i < len(cfg.Channels); i++ {
 		ch := cfg.Channels[i]
 		cs := PressureChannelStatus{Index: i, Enabled: ch.Enabled}
+		if cfg.LiveEnabled {
+			cs.Raw = m.raw[i]
+			cs.Ok = liveErr == nil
+			if liveErr != nil {
+				cs.Error = messageOf(liveErr).Text
+			}
+		}
 		if ch.Enabled {
 			cs.Assigned = ch.Assigned.String()
 			cs.Raw = m.raw[i]

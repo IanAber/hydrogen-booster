@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestPollOnceParsesAndCalibratesAgainstConfirmedFrames(t *testing.T) {
 	cfg := DefaultConfig()
@@ -151,5 +154,45 @@ func TestSetSimValueRejectsUnassignedSensor(t *testing.T) {
 
 	if err := pm.SetSimValue(HydOilTemp, 20); err == nil {
 		t.Error("expected an error setting a sim value for a sensor not assigned to this module")
+	}
+}
+
+// While live, Status reports every channel's raw value (enabled or not)
+// and whether it's a current reading - what the admin screen shows
+// against each channel row.
+func TestPressureStatusReportsPerChannelLiveReading(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.CanModule.LiveEnabled = true
+	cfg.CanModule.Channels[5].Enabled = false
+	live := NewLiveConfig(cfg)
+	pm := NewPressureModule(live, nil)
+
+	// Before any reading: not ok, and says why.
+	pm.liveSince = time.Now().Add(-time.Minute)
+	for _, ch := range pm.Status().Channels {
+		if ch.Ok || ch.Error == "" {
+			t.Fatalf("channel %d before a reading = %+v, want not ok with a reason", ch.Index, ch)
+		}
+	}
+
+	pm.transport = &fakeCanTransport{toRecv: []CanFrame{
+		{ID: cfg.CanModule.ResponseID, Len: 8, Data: [8]byte{0x02, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03}},
+		{ID: cfg.CanModule.ResponseID, Len: 8, Data: [8]byte{0x02, 0x03, 0x00, 0x04, 0x00, 0x05, 0x12, 0x34}},
+	}}
+	pm.pollOnce(cfg.CanModule)
+	st := pm.Status()
+	for i, ch := range st.Channels {
+		if !ch.Ok || ch.Error != "" {
+			t.Errorf("channel %d = %+v, want ok", i, ch)
+		}
+	}
+	if st.Channels[5].Enabled || st.Channels[5].Raw != 0x1234 {
+		t.Errorf("disabled channel 5 = %+v, want its raw value 0x1234 reported", st.Channels[5])
+	}
+
+	// A reading older than the sensor max age is reported as stale.
+	pm.lastUpdate = time.Now().Add(-time.Minute)
+	if ch := pm.Status().Channels[0]; ch.Ok || ch.Error == "" {
+		t.Errorf("stale channel 0 = %+v, want not ok with a reason", ch)
 	}
 }

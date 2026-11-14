@@ -131,6 +131,7 @@
         <div class="actions">
           <button class="warnbtn" id="clearFaultBtn" onclick="clearFault()" style="display:none;" data-i18n="idx_clear_fault">Clear Fault</button>
         </div>
+        <div class="error" id="sensorLockoutNotice" style="display:none;"></div>
         <div class="error" id="errorMsg"></div>
         <div class="muted" id="manualModeNotice" style="display:none; color:var(--warn);" data-i18n="cust_manual_mode_active">Manual control is active - automatic fills are unavailable.</div>
       </div>
@@ -343,6 +344,14 @@ async function poll() {
     document.getElementById('nozzle700').disabled = running || nozzleStatus.sensorsEnabled;
     document.getElementById('stopBtn').disabled = !running;
     document.getElementById('clearFaultBtn').style.display = (s.phase === 'fault') ? 'block' : 'none';
+    const lockoutNotice = document.getElementById('sensorLockoutNotice');
+    const lockout = s.tempSensorLockout || s.pressureSensorLockout;
+    lockoutNotice.style.display = lockout ? 'block' : 'none';
+    if (lockout) {
+      lockoutNotice.textContent = t(
+        s.tempSensorLockout && s.pressureSensorLockout ? 'op_sensors_lockout'
+        : s.tempSensorLockout ? 'op_temp_lockout' : 'op_pressure_lockout');
+    }
     document.getElementById('manualModeNotice').style.display = s.manualMode ? '' : 'none';
 
   } catch (e) {

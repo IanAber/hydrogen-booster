@@ -130,6 +130,9 @@
   .welcome { color: var(--good); font-size: 14px; font-weight: 600; margin-top: 8px; min-height: 18px; }
   .error { color: var(--bad); font-size: 13px; margin-top: 12px; min-height: 16px; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .lockout-alert { display: none; margin: 0 0 16px; padding: 16px 20px; border-radius: 8px;
+    background: var(--bad); color: #fff; font-size: 18px; font-weight: 700; line-height: 1.35; }
+  .lockout-alert .sub { display: block; margin-top: 4px; font-size: 14px; font-weight: 500; }
   .stat-row { display: flex; justify-content: space-between; padding: 8px 0;
     border-bottom: 1px solid var(--border); font-size: 14px; }
   .stat-row:last-child { border-bottom: none; }
@@ -145,6 +148,10 @@
 </div>
 
 <main>
+<div class="lockout-alert" id="sensorLockoutAlert" role="alert">
+  <span id="sensorLockoutText">Delivery unavailable - a sensor has failed.</span>
+  <span class="sub" data-i18n="cust_lockout_sub">Please contact the site operator. Deliveries resume once the fault is fixed and cleared.</span>
+</div>
 <div class="screen">
   <div class="status-col">
 
@@ -470,6 +477,7 @@ async function lookupCode(code) {
 let jobRunning = false;
 let wasJobRunning = false;
 let manualModeActive = false;
+let sensorLockout = false; // a temperature/pressure sensor fault is latched - see Status.TempSensorLockout/PressureSensorLockout
 
 // Without real mass instrumentation there's nothing to record a
 // customer code against (see MassMeasurementEnabled's doc comment in
@@ -506,7 +514,7 @@ function updateButtonStates() {
   }
   wasJobRunning = jobRunning;
 
-  const canStart = codeValid() && !jobRunning && !manualModeActive && !!activeNozzle();
+  const canStart = codeValid() && !jobRunning && !manualModeActive && !sensorLockout && !!activeNozzle();
   document.getElementById('startBtn').disabled = !canStart;
   document.getElementById('fillPressureBtn').disabled = !canStart;
   document.getElementById('stopBtn').disabled = !jobRunning;
@@ -613,6 +621,15 @@ async function poll() {
 
     jobRunning = !!s.running; // filling, venting or the final vent
     manualModeActive = !!s.manualMode;
+    // A latched temperature or pressure sensor fault - see
+    // Controller.sensorLockoutLocked.
+    sensorLockout = !!(s.tempSensorLockout || s.pressureSensorLockout);
+    document.getElementById('sensorLockoutAlert').style.display = sensorLockout ? 'block' : 'none';
+    if (sensorLockout) {
+      document.getElementById('sensorLockoutText').textContent = t(
+        s.tempSensorLockout && s.pressureSensorLockout ? 'cust_sensors_lockout'
+        : s.tempSensorLockout ? 'cust_temp_lockout' : 'cust_pressure_lockout');
+    }
     applyNozzleStatus(s.nozzles);
     updateButtonStates();
   } catch (e) {

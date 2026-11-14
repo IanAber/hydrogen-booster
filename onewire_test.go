@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -245,5 +246,105 @@ func TestTempModuleSurvivesFileRoundTrip(t *testing.T) {
 	}
 	if loaded.TempModule.Channels[0].Assigned != HydOilTemp {
 		t.Errorf("Channels[0].Assigned = %v, want HydOilTemp", loaded.TempModule.Channels[0].Assigned)
+	}
+}
+
+func TestReadOneWireTempCRejectsPowerOnResetValue(t *testing.T) {
+	dir := t.TempDir()
+	old := w1DevicesPath
+	w1DevicesPath = dir
+	defer func() { w1DevicesPath = old }()
+
+	// 85.000 °C with a valid CRC is the DS18B20's power-on reset value -
+	// a sensor that reset or browned out, not a real temperature.
+	writeW1Device(t, dir, "28-0000123456ef",
+		"50 05 4b 46 7f ff 0c 10 1c : crc=1c YES\n50 05 4b 46 7f ff 0c 10 1c t=85000\n")
+	if _, err := readOneWireTempC("28-0000123456ef"); err == nil {
+		t.Error("expected an error for the 85 °C power-on reset value")
+	}
+
+	// Values either side of it are still accepted.
+	for _, tc := range []struct {
+		raw  string
+		want float64
+	}{{"84937", 84.937}, {"85062", 85.062}} {
+		writeW1Device(t, dir, "28-0000123456ef",
+			"50 05 4b 46 7f ff 0c 10 1c : crc=1c YES\n50 05 4b 46 7f ff 0c 10 1c t="+tc.raw+"\n")
+		v, err := readOneWireTempC("28-0000123456ef")
+		if err != nil || v != tc.want {
+			t.Errorf("t=%s: got %v, %v; want %v", tc.raw, v, err, tc.want)
+		}
+	}
+}
+
+func TestTempModuleConfigRejectsDuplicateDevice(t *testing.T) {
+	base := DefaultConfig().TempModule
+	dto := TempModuleConfigDTO{PollPeriodMs: 5000, Channels: []TempChannelConfigDTO{
+		{Enabled: true, Assigned: HydOilTemp.String(), DeviceID: "28-0000123456ef"},
+		{Enabled: true, Assigned: OutputTemp.String(), DeviceID: " 28-0000123456ef "},
+	}}
+	if _, err := tempModuleFromDTO(base, dto); err == nil || !strings.Contains(err.Error(), "28-0000123456ef") {
+		t.Fatalf("err = %v, want a duplicate-device error naming the device", err)
+	}
+
+	// Distinct devices are fine, as is a disabled channel left on the
+	// same device, and two channels with no device selected yet.
+	dto.Channels[1].DeviceID = "28-000000000002"
+	if _, err := tempModuleFromDTO(base, dto); err != nil {
+		t.Fatalf("distinct devices: %v", err)
+	}
+	dto.Channels[1] = TempChannelConfigDTO{Enabled: false, DeviceID: "28-0000123456ef"}
+	if _, err := tempModuleFromDTO(base, dto); err != nil {
+		t.Fatalf("disabled duplicate: %v", err)
+	}
+	dto.Channels[0].DeviceID = ""
+	dto.Channels[1] = TempChannelConfigDTO{Enabled: true, Assigned: OutputTemp.String()}
+	if _, err := tempModuleFromDTO(base, dto); err != nil {
+		t.Fatalf("no devices selected: %v", err)
+	}
+}
+
+// Status reports every polled device - assigned or merely detected on
+// the bus - so the admin screen can show a reading against whichever
+// device is picked for a channel, before it's saved.
+func TestTempStatusReportsEveryDetectedDevice(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.TempModule.LiveEnabled = true
+	cfg.TempModule.Channels[0].DeviceID = "28-aaa"
+	live := NewLiveConfig(cfg)
+
+	tm := NewTemperatureModule(live, fakeTempReader(map[string]float64{
+		"28-aaa": 41.5,
+		"28-ccc": 19.25, // detected but not assigned to any channel
+	}, map[string]error{"28-ddd": os.ErrNotExist}))
+	tm.discoverFn = func() []string { return []string{"28-aaa", "28-ccc", "28-ddd"} }
+	tm.pollOnce(cfg.TempModule)
+
+	got := map[string]TempDeviceStatus{}
+	for _, d := range tm.Status().Devices {
+		got[d.DeviceID] = d
+	}
+	if d := got["28-aaa"]; !d.Ok || d.TempC != 41.5 {
+		t.Errorf("28-aaa = %+v, want 41.5 ok", d)
+	}
+	if d := got["28-ccc"]; !d.Ok || d.TempC != 19.25 {
+		t.Errorf("28-ccc = %+v, want 19.25 ok", d)
+	}
+	if d := got["28-ddd"]; d.Ok || d.Error == "" {
+		t.Errorf("28-ddd = %+v, want a failed read with its error", d)
+	}
+
+	// A device that leaves the bus drops out of the list.
+	tm.discoverFn = func() []string { return []string{"28-aaa"} }
+	tm.pollOnce(cfg.TempModule)
+	if n := len(tm.Status().Devices); n != 1 {
+		t.Errorf("devices after 28-ccc/28-ddd left = %d, want 1", n)
+	}
+
+	// Nothing is reported while live data is off.
+	cfg.TempModule.LiveEnabled = false
+	live.Set(cfg)
+	if n := len(tm.Status().Devices); n != 0 {
+		t.Errorf("devices with live data off = %d, want 0", n)
 	}
 }

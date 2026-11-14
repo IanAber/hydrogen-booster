@@ -64,8 +64,20 @@ func readOneWireTempC(deviceID string) (float64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%s: parse temperature: %w", deviceID, err)
 	}
+	// 85.000 °C is the DS18B20's power-on reset value: the scratchpad
+	// holds it (with a valid CRC) until a conversion completes, so a
+	// sensor that browned out or reset mid-read reports exactly this.
+	// Treat it as a failed read - a persistent one goes stale and faults
+	// via SensorMaxAge, while a one-off is just skipped.
+	if milliC == ds18b20PowerOnResetMilliC {
+		return 0, fmt.Errorf("%s: power-on reset value (85 °C) - sensor reset or lost power", deviceID)
+	}
 	return float64(milliC) / 1000.0, nil
 }
+
+// ds18b20PowerOnResetMilliC is the DS18B20's power-on temperature
+// register value, in the w1-therm driver's millidegrees.
+const ds18b20PowerOnResetMilliC = 85000
 
 // TemperatureModule polls DS18B20 1-Wire sensors on a timer, publishing a
 // °C value per assigned SensorInput for CompositeIO to serve to the rest
@@ -88,6 +100,12 @@ type TemperatureModule struct {
 	lastUpdate time.Time
 	liveSince  time.Time // when live data was last switched on; zero while in simulation
 
+	// devReadings is the latest read of every 1-Wire device seen on the
+	// bus (assigned or not), keyed by device ID, so the admin screen can
+	// show what any device reads before it's assigned to a channel.
+	devReadings map[string]deviceReading
+	discoverFn  func() []string // swappable for tests
+
 	errLogs map[SensorInput]*errorLatch // per-sensor read failure logging, see errorLatch
 
 	stop chan struct{}
@@ -105,7 +123,17 @@ func NewTemperatureModule(live *LiveConfig, readFn func(deviceID string) (float6
 		lastErr:  map[SensorInput]string{},
 		lastGood: map[SensorInput]time.Time{},
 		stop:     make(chan struct{}),
+
+		devReadings: map[string]deviceReading{},
+		discoverFn:  DiscoverOneWireDevices,
 	}
+}
+
+// deviceReading is one 1-Wire device's latest read.
+type deviceReading struct {
+	tempC float64
+	err   string
+	at    time.Time
 }
 
 // Run polls for the life of the program; call it once in a goroutine.
@@ -151,13 +179,34 @@ func (m *TemperatureModule) Stop() {
 }
 
 func (m *TemperatureModule) pollOnce(cfg TempModuleConfig) {
+	// Unassigned devices on the bus are read too (once each), purely
+	// for the admin screen - discovered outside the lock.
+	var discovered []string
+	if m.discoverFn != nil {
+		discovered = m.discoverFn()
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.devReadings == nil {
+		m.devReadings = map[string]deviceReading{}
+	}
+	read := map[string]bool{}
+	readDevice := func(id string) (float64, error) {
+		v, err := m.readFn(id)
+		r := deviceReading{tempC: v, at: time.Now()}
+		if err != nil {
+			r.err = err.Error()
+		}
+		m.devReadings[id] = r
+		read[id] = true
+		return v, err
+	}
 	for _, ch := range cfg.Channels {
 		if !ch.Enabled || ch.DeviceID == "" {
 			continue
 		}
-		v, err := m.readFn(ch.DeviceID)
+		v, err := readDevice(ch.DeviceID)
 		m.errLog(ch.Assigned).report(fmt.Sprintf("Temperature module (1-Wire) %s [%s]", ch.Assigned, ch.DeviceID), err)
 		if err != nil {
 			m.lastErr[ch.Assigned] = err.Error()
@@ -166,6 +215,17 @@ func (m *TemperatureModule) pollOnce(cfg TempModuleConfig) {
 		m.cLive[ch.Assigned] = v
 		m.lastGood[ch.Assigned] = time.Now()
 		delete(m.lastErr, ch.Assigned)
+	}
+	for _, id := range discovered {
+		if !read[id] {
+			_, _ = readDevice(id)
+		}
+	}
+	// Forget devices that have left the bus and aren't assigned.
+	for id := range m.devReadings {
+		if !read[id] {
+			delete(m.devReadings, id)
+		}
 	}
 	m.lastUpdate = time.Now()
 }
@@ -282,6 +342,19 @@ type TemperatureModuleStatus struct {
 	LastUpdate       *time.Time          `json:"lastUpdate,omitempty"`
 	Channels         []TempChannelStatus `json:"channels"`
 	AvailableDevices []string            `json:"availableDevices"`
+	// Devices is the latest live read of every 1-Wire device polled
+	// (assigned or merely detected); empty while live data is off.
+	Devices []TempDeviceStatus `json:"devices,omitempty"`
+}
+
+// TempDeviceStatus is one 1-Wire device's latest live read. Ok is
+// false if that read failed (Error says why) or is older than the
+// sensor max age, in which case TempC is not to be trusted.
+type TempDeviceStatus struct {
+	DeviceID string  `json:"deviceId"`
+	TempC    float64 `json:"tempC"`
+	Ok       bool    `json:"ok"`
+	Error    string  `json:"error,omitempty"`
 }
 
 func (m *TemperatureModule) Status() TemperatureModuleStatus {
@@ -292,6 +365,26 @@ func (m *TemperatureModule) Status() TemperatureModuleStatus {
 	defer m.mu.RUnlock()
 
 	st := TemperatureModuleStatus{LiveEnabled: cfg.LiveEnabled, AvailableDevices: devices}
+	if cfg.LiveEnabled {
+		maxAge := sensorMaxAge(m.live.Snapshot().Safety.SensorMaxAge, cfg.PollPeriod)
+		ids := make([]string, 0, len(m.devReadings))
+		for id := range m.devReadings {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			r := m.devReadings[id]
+			ds := TempDeviceStatus{DeviceID: id, TempC: r.tempC, Ok: r.err == "", Error: r.err}
+			if ds.Ok && time.Since(r.at) > maxAge {
+				ds.Ok = false
+				ds.Error = fmt.Sprintf("no reading for %.1fs", time.Since(r.at).Seconds())
+			}
+			if !ds.Ok {
+				ds.TempC = 0
+			}
+			st.Devices = append(st.Devices, ds)
+		}
+	}
 	if !m.lastUpdate.IsZero() {
 		t := m.lastUpdate
 		st.LastUpdate = &t

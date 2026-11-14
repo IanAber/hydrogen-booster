@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 )
@@ -62,6 +63,11 @@ type Status struct {
 	ElapsedSec   float64       `json:"elapsedSec"`
 	ManualMode   bool          `json:"manualMode"`
 	Nozzles      NozzleStatus  `json:"nozzles"`
+	// TempSensorLockout/PressureSensorLockout are set while a fault on
+	// that kind of sensor is latched: delivery stays unavailable until
+	// an operator clears it.
+	TempSensorLockout     bool `json:"tempSensorLockout,omitempty"`
+	PressureSensorLockout bool `json:"pressureSensorLockout,omitempty"`
 }
 
 // Controller is the top level supervisor: it runs the two Stages, keeps
@@ -546,6 +552,11 @@ func (c *Controller) Start(job JobRequest) error {
 	if c.manualMode {
 		return msgErr("manual_blocks_start", nil, "cannot start an automatic job while manual piston control is enabled")
 	}
+	if temp, pressure := c.sensorLockoutLocked(); temp {
+		return msgErr("temp_sensor_lockout", nil, "delivery is unavailable after a temperature sensor fault - an operator must clear the fault first")
+	} else if pressure {
+		return msgErr("pressure_sensor_lockout", nil, "delivery is unavailable after a pressure sensor fault - an operator must clear the fault first")
+	}
 	if c.phase == PhaseDepressurising {
 		return msgErr("final_vent_running", nil, "the final vent is in progress - wait for it to finish")
 	}
@@ -768,6 +779,39 @@ func (c *Controller) Stop() {
 	}
 	c.mu.Unlock()
 	log.Printf("Job stopped by operator")
+}
+
+// sensorLockoutLocked reports whether the current fault includes a
+// temperature and/or pressure sensor problem (unreadable, or reading
+// outside its limits). Such a fault latches: Start is refused even if
+// the sensor recovers on its own, until an operator clears the fault -
+// an intermittent sensor mustn't let deliveries carry on unattended.
+// Callers hold c.mu.
+func (c *Controller) sensorLockoutLocked() (temp, pressure bool) {
+	if c.phase != PhaseFault {
+		return false, false
+	}
+	for key := range c.faultKeys {
+		temp = temp || isSensorFaultKey(key, allTempSensors)
+		pressure = pressure || isSensorFaultKey(key, allPressureSensors)
+	}
+	return temp, pressure
+}
+
+// isSensorFaultKey matches the sensorProblem keys checkSensors gives
+// one of sensors ("unreadable:", "max:" or "min:" plus the sensor
+// name).
+func isSensorFaultKey(key string, sensors []SensorInput) bool {
+	_, name, ok := strings.Cut(key, ":")
+	if !ok {
+		return false
+	}
+	for _, sn := range sensors {
+		if name == sn.String() {
+			return true
+		}
+	}
+	return false
 }
 
 // ClearFault lets an operator acknowledge and clear a fault once the
@@ -1290,6 +1334,7 @@ func (c *Controller) Status() Status {
 	faultDetails := append([]FaultRecord{}, c.faults...)
 	frozenMass := c.finalDeliveredMassKg
 	manualMode := c.manualMode
+	tempLockout, pressureLockout := c.sensorLockoutLocked()
 	var started *time.Time
 	if !c.startedAt.IsZero() {
 		t := c.startedAt
@@ -1330,7 +1375,9 @@ func (c *Controller) Status() Status {
 		Stage1:          s1,
 		Stage2:          s2,
 		VentOpen:        vent, Faults: faults, FaultDetails: faultDetails, StartedAt: started, ElapsedSec: elapsed,
-		ManualMode: manualMode,
-		Nozzles:    c.nozzleStatus(),
+		ManualMode:            manualMode,
+		Nozzles:               c.nozzleStatus(),
+		TempSensorLockout:     tempLockout,
+		PressureSensorLockout: pressureLockout,
 	}
 }
