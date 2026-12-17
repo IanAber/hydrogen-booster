@@ -156,6 +156,7 @@ type DigitalInputChannelConfigDTO struct {
 	Enabled  bool   `json:"enabled"`
 	Assigned string `json:"assigned,omitempty"` // signal name (see io.go DigitalInput.String); empty when not Enabled
 	Port     int    `json:"port"`
+	Inverted bool   `json:"inverted,omitempty"` // see DigitalInputChannelConfig.Inverted
 }
 
 type DigitalInputModuleConfigDTO struct {
@@ -430,7 +431,7 @@ func digitalInputModuleToDTO(c DigitalInputModuleConfig) DigitalInputModuleConfi
 			assigned = ch.Assigned.String()
 		}
 		dto.Channels = append(dto.Channels, DigitalInputChannelConfigDTO{
-			Enabled: ch.Enabled, Assigned: assigned, Port: ch.Port,
+			Enabled: ch.Enabled, Assigned: assigned, Port: ch.Port, Inverted: ch.Inverted,
 		})
 	}
 	return dto
@@ -937,6 +938,16 @@ var validDigitalInputPorts = func() map[int]bool {
 	return m
 }()
 
+// mayShareDigitalInputPort reports whether two signals may be wired to
+// the same input connector. Only the two motor over-current contacts
+// may: the current board has fewer inputs than signals, so both are
+// wired in series to one connector and either tripping stops the
+// booster. Any other shared connector is a wiring mistake.
+func mayShareDigitalInputPort(a, b DigitalInput) bool {
+	isOverCurrent := func(d DigitalInput) bool { return d == Motor1OverCurrent || d == Motor2OverCurrent }
+	return isOverCurrent(a) && isOverCurrent(b)
+}
+
 // digitalInputModuleFromDTO validates and merges the digital input
 // module's DTO onto the existing config, mirroring relayModuleFromDTO's
 // shape - duplicate assignment/port checks, plus the allowed-line-number
@@ -954,10 +965,10 @@ func digitalInputModuleFromDTO(base DigitalInputModuleConfig, dto DigitalInputMo
 	}
 
 	seenSignal := map[DigitalInput]bool{}
-	seenPort := map[int]bool{}
+	seenPort := map[int]DigitalInputChannelConfig{}
 	var channels [DigitalInputChannelCount]DigitalInputChannelConfig
 	for i, chDto := range dto.Channels {
-		ch := DigitalInputChannelConfig{Enabled: chDto.Enabled, Port: chDto.Port}
+		ch := DigitalInputChannelConfig{Enabled: chDto.Enabled, Port: chDto.Port, Inverted: chDto.Inverted}
 		if chDto.Enabled {
 			d, ok := ParseDigitalInput(chDto.Assigned)
 			if !ok {
@@ -970,11 +981,16 @@ func digitalInputModuleFromDTO(base DigitalInputModuleConfig, dto DigitalInputMo
 			if !validDigitalInputPorts[chDto.Port] {
 				return base, fmt.Errorf("digital input channel %d: %d is not one of the available input connectors (Input-1, Input-2, Input-3, Input-4, Input-6, Input-7, Input-8)", i, chDto.Port)
 			}
-			if seenPort[chDto.Port] {
-				return base, fmt.Errorf("digital input channel %d: port %d is already used by another enabled channel", i, chDto.Port)
+			if other, used := seenPort[chDto.Port]; used {
+				if !mayShareDigitalInputPort(other.Assigned, d) {
+					return base, fmt.Errorf("digital input channel %d: port %d is already used by another enabled channel", i, chDto.Port)
+				}
+				if other.Inverted != chDto.Inverted {
+					return base, fmt.Errorf("digital input channel %d: %s shares port %d with %s, so it must have the same polarity", i, d, chDto.Port, other.Assigned)
+				}
 			}
-			seenPort[chDto.Port] = true
 			ch.Assigned = d
+			seenPort[chDto.Port] = ch
 		}
 		channels[i] = ch
 	}

@@ -68,6 +68,10 @@ type Status struct {
 	// an operator clears it.
 	TempSensorLockout     bool `json:"tempSensorLockout,omitempty"`
 	PressureSensorLockout bool `json:"pressureSensorLockout,omitempty"`
+	// MotorOverCurrentLockout is set while a hydraulic pump motor
+	// over-current fault (or an unreadable over-current input) is
+	// latched - see motorOverCurrentLockoutLocked.
+	MotorOverCurrentLockout bool `json:"motorOverCurrentLockout,omitempty"`
 }
 
 // Controller is the top level supervisor: it runs the two Stages, keeps
@@ -379,6 +383,18 @@ func (c *Controller) superviseSafety() {
 		c.raiseFaultKey("oil_level_low", emergencyStop(msg("oil_level_low", nil, "Hydraulic oil level low")))
 	}
 
+	// A tripped motor over-current contact stops the booster and locks
+	// out delivery until an operator clears the fault (see
+	// motorOverCurrentLockoutLocked). With both contacts sharing one
+	// input (see mayShareDigitalInputPort) a trip raises both faults,
+	// since the input can't tell which motor tripped.
+	for _, mo := range motorOverCurrentInputs {
+		if tripped, err := c.io.ReadDigitalInput(mo.input); err == nil && tripped {
+			c.raiseFaultKey("motor_overcurrent:"+mo.label, emergencyStop(msg("motor_overcurrent", map[string]any{"motor": mo.label},
+				"Hydraulic pump motor %s over current", mo.label)))
+		}
+	}
+
 	// Hydrogen detected stops the booster; VentFan is driven separately
 	// by tickFans and deliberately keeps running through the fault.
 	if h2, err := c.io.ReadDigitalInput(HydrogenDetected); err == nil && h2 {
@@ -413,6 +429,29 @@ func (c *Controller) superviseSafety() {
 				"Pump %s / Motor %s feedback mismatch", pm.label, pm.label)))
 		}
 	}
+}
+
+// motorOverCurrentInputs pairs each hydraulic pump motor's over-current
+// contact with the motor number used in fault messages.
+var motorOverCurrentInputs = []struct {
+	input DigitalInput
+	label string
+}{
+	{Motor1OverCurrent, "1"},
+	{Motor2OverCurrent, "2"},
+}
+
+// motorOverCurrentTripped returns an error naming the first motor whose
+// over-current contact currently reads tripped, or nil. An unreadable
+// contact is left to sensorsReady, which refuses that too.
+func (c *Controller) motorOverCurrentTripped() error {
+	for _, mo := range motorOverCurrentInputs {
+		if tripped, err := c.io.ReadDigitalInput(mo.input); err == nil && tripped {
+			return msgErr("motor_overcurrent_active", map[string]any{"motor": mo.label},
+				"cannot start: hydraulic pump motor %s over-current contact is tripped", mo.label)
+		}
+	}
+	return nil
 }
 
 // tickFans drives the two auxiliary relay outputs that aren't part of
@@ -557,6 +596,9 @@ func (c *Controller) Start(job JobRequest) error {
 	} else if pressure {
 		return msgErr("pressure_sensor_lockout", nil, "delivery is unavailable after a pressure sensor fault - an operator must clear the fault first")
 	}
+	if c.motorOverCurrentLockoutLocked() {
+		return msgErr("motor_overcurrent_lockout", nil, "delivery is unavailable after a hydraulic pump motor over-current fault - an operator must clear the fault first")
+	}
 	if c.phase == PhaseDepressurising {
 		return msgErr("final_vent_running", nil, "the final vent is in progress - wait for it to finish")
 	}
@@ -607,6 +649,9 @@ func (c *Controller) Start(job JobRequest) error {
 	}
 
 	if err := c.sensorsReady(); err != nil {
+		return err
+	}
+	if err := c.motorOverCurrentTripped(); err != nil {
 		return err
 	}
 
@@ -796,6 +841,24 @@ func (c *Controller) sensorLockoutLocked() (temp, pressure bool) {
 		pressure = pressure || isSensorFaultKey(key, allPressureSensors)
 	}
 	return temp, pressure
+}
+
+// motorOverCurrentLockoutLocked reports whether the current fault
+// includes a motor over-current trip, or an over-current input that
+// couldn't be read. Like the sensor lockouts it latches until an
+// operator clears the fault, so a motor that tripped its overload is
+// looked at before the booster runs it again. Callers hold c.mu.
+func (c *Controller) motorOverCurrentLockoutLocked() bool {
+	if c.phase != PhaseFault {
+		return false
+	}
+	for key := range c.faultKeys {
+		if strings.HasPrefix(key, "motor_overcurrent:") ||
+			key == "unreadable:"+Motor1OverCurrent.String() || key == "unreadable:"+Motor2OverCurrent.String() {
+			return true
+		}
+	}
+	return false
 }
 
 // isSensorFaultKey matches the sensorProblem keys checkSensors gives
@@ -1262,7 +1325,7 @@ var allTempSensors = []SensorInput{HydOilTemp, OutputTemp}
 
 // allLimitSensors is every sensor with a min/max in SafetyConfig.Limits.
 var allLimitSensors = append(append([]SensorInput{}, allPressureSensors...), allTempSensors...)
-var allDigitalInputs = []DigitalInput{HydraulicOilLevel, Motor1Powered, Motor2Powered, HydrogenDetected, Nozzle350InUse, Nozzle700InUse}
+var allDigitalInputs = []DigitalInput{HydraulicOilLevel, Motor1Powered, Motor2Powered, HydrogenDetected, Nozzle350InUse, Nozzle700InUse, Motor1OverCurrent, Motor2OverCurrent}
 
 type ValveStatus struct {
 	Name string `json:"name"`
@@ -1335,6 +1398,7 @@ func (c *Controller) Status() Status {
 	frozenMass := c.finalDeliveredMassKg
 	manualMode := c.manualMode
 	tempLockout, pressureLockout := c.sensorLockoutLocked()
+	motorLockout := c.motorOverCurrentLockoutLocked()
 	var started *time.Time
 	if !c.startedAt.IsZero() {
 		t := c.startedAt
@@ -1379,5 +1443,7 @@ func (c *Controller) Status() Status {
 		Nozzles:               c.nozzleStatus(),
 		TempSensorLockout:     tempLockout,
 		PressureSensorLockout: pressureLockout,
+
+		MotorOverCurrentLockout: motorLockout,
 	}
 }

@@ -220,7 +220,15 @@ const (
 	HydrogenDetected                      // hydrogen gas detector alarm contact: low/0 = clear; high/1 = hydrogen present, emergency stop and runs VentFan
 	Nozzle350InUse                        // 350 bar nozzle proximity sensor: high/1 = nozzle lifted (in use); low/0 = returned to its holster
 	Nozzle700InUse                        // 700 bar nozzle proximity sensor: high/1 = nozzle lifted (in use); low/0 = returned to its holster
+	Motor1OverCurrent                     // hydraulic pump motor 1 over-current dry contact: 1 = tripped, emergency stop and lockout (wired normally closed, so its channel is inverted by default - see DigitalInputChannelConfig.Inverted)
+	Motor2OverCurrent                     // hydraulic pump motor 2 over-current dry contact: as Motor1OverCurrent
 )
+
+// The comments above give each signal's logical meaning (1 = oil low,
+// motor stopped, hydrogen detected, nozzle lifted, over current) - the
+// level the controller sees after the channel's polarity is applied
+// (DigitalInputChannelConfig.Inverted), which for a non-inverted
+// channel is also the electrical level on the pin.
 
 func (d DigitalInput) String() string {
 	switch d {
@@ -236,6 +244,10 @@ func (d DigitalInput) String() string {
 		return "Nozzle350InUse"
 	case Nozzle700InUse:
 		return "Nozzle700InUse"
+	case Motor1OverCurrent:
+		return "Motor1OverCurrent"
+	case Motor2OverCurrent:
+		return "Motor2OverCurrent"
 	default:
 		return "unknown"
 	}
@@ -260,6 +272,10 @@ func (d DigitalInput) Label() string {
 		return "350 bar nozzle sensor"
 	case Nozzle700InUse:
 		return "700 bar nozzle sensor"
+	case Motor1OverCurrent:
+		return "Motor 1 over-current contact"
+	case Motor2OverCurrent:
+		return "Motor 2 over-current contact"
 	default:
 		return d.String()
 	}
@@ -279,6 +295,10 @@ func ParseDigitalInput(s string) (DigitalInput, bool) {
 		return Nozzle350InUse, true
 	case "Nozzle700InUse":
 		return Nozzle700InUse, true
+	case "Motor1OverCurrent":
+		return Motor1OverCurrent, true
+	case "Motor2OverCurrent":
+		return Motor2OverCurrent, true
 	default:
 		return 0, false
 	}

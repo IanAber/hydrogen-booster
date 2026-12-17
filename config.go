@@ -190,15 +190,24 @@ type DigitalInputChannelConfig struct {
 	Enabled  bool
 	Assigned DigitalInput // meaningful only when Enabled
 	Port     int
+	// Inverted flips the pin's electrical level before the controller
+	// sees it: false = a high pin means the signal is asserted (see the
+	// DigitalInput constants in io.go), true = a low pin does - e.g. a
+	// normally-closed contact that opens on a fault, so a broken wire
+	// also reads as the fault.
+	Inverted bool
 }
 
 // DigitalInputChannelCount matches the number of digital feedback
 // signals the system reads (see allDigitalInputs in controller.go).
-const DigitalInputChannelCount = 6
+// There are more signals than input connectors on the current board
+// (see digitalInputConnectors in liveconfig.go), which is why the two
+// motor over-current contacts may share one connector.
+const DigitalInputChannelCount = 8
 
 // DigitalInputModuleConfig configures the digital feedback inputs
 // (hydraulic oil level, motor-powered confirmation, hydrogen detector
-// alarm), addressed via the
+// alarm, nozzle sensors, motor over-current contacts), addressed via the
 // kernel gpiochip character device on a different chip than the relay
 // outputs (e.g. /dev/gpiochip0 vs. the relays' /dev/gpiochip16).
 type DigitalInputModuleConfig struct {
@@ -526,6 +535,11 @@ func DefaultConfig() Config {
 				{Enabled: true, Assigned: HydrogenDetected, Port: 6},
 				{Enabled: true, Assigned: Nozzle350InUse, Port: 12},
 				{Enabled: true, Assigned: Nozzle700InUse, Port: 13},
+				// Both motors' over-current contacts are wired in series
+				// to Input-8 until the board has more inputs; normally
+				// closed, so low = tripped.
+				{Enabled: true, Assigned: Motor1OverCurrent, Port: 16, Inverted: true},
+				{Enabled: true, Assigned: Motor2OverCurrent, Port: 16, Inverted: true},
 			},
 		},
 		// Status LEDs on the digital output connectors (Output 0-3 =

@@ -149,14 +149,24 @@ func (m *DigitalInputModule) currentSignature() string {
 }
 
 func (m *DigitalInputModule) openLines(cfg DigitalInputModuleConfig) error {
+	// Channels may share a line (the motor over-current contacts - see
+	// mayShareDigitalInputPort); the kernel refuses a request naming the
+	// same line twice, so each line is requested once and every signal
+	// on it reads the same bit.
 	var offsets []int
 	idx := map[DigitalInput]int{}
+	byPort := map[int]int{}
 	for _, ch := range cfg.Channels {
 		if !ch.Enabled {
 			continue
 		}
-		idx[ch.Assigned] = len(offsets)
-		offsets = append(offsets, ch.Port)
+		bit, seen := byPort[ch.Port]
+		if !seen {
+			bit = len(offsets)
+			byPort[ch.Port] = bit
+			offsets = append(offsets, ch.Port)
+		}
+		idx[ch.Assigned] = bit
 	}
 	if len(offsets) == 0 {
 		return fmt.Errorf("no digital input channels enabled")
@@ -208,13 +218,17 @@ func (m *DigitalInputModule) assignedChannel(cfg DigitalInputModuleConfig, d Dig
 	return 0, false
 }
 
-// ReadDigitalInput returns d's current level if (and only if) it's
-// assigned to an enabled channel on this module; ok is false otherwise,
-// so CompositeIO can fall back to the base (simulated) IO for anything
-// not wired to this module.
+// ReadDigitalInput returns d's current logical level - the pin's level
+// with the channel's polarity applied (DigitalInputChannelConfig.
+// Inverted) - if (and only if) it's assigned to an enabled channel on
+// this module; ok is false otherwise, so CompositeIO can fall back to
+// the base (simulated) IO for anything not wired to this module.
+// Simulated values are logical levels already, so polarity doesn't
+// apply to them.
 func (m *DigitalInputModule) ReadDigitalInput(d DigitalInput) (value bool, ok bool) {
 	cfg := m.live.Snapshot().DigitalInputModule
-	if _, assigned := m.assignedChannel(cfg, d); !assigned {
+	ch, assigned := m.assignedChannel(cfg, d)
+	if !assigned {
 		return false, false
 	}
 
@@ -230,7 +244,7 @@ func (m *DigitalInputModule) ReadDigitalInput(d DigitalInput) (value bool, ok bo
 		if err != nil {
 			return false, false
 		}
-		return bits&(uint64(1)<<uint(idx)) != 0, true
+		return (bits&(uint64(1)<<uint(idx)) != 0) != cfg.Channels[ch].Inverted, true
 	}
 
 	m.mu.Lock()
@@ -250,7 +264,8 @@ func (m *DigitalInputModule) readForIO(d DigitalInput) (value bool, handled bool
 		v, ok := m.ReadDigitalInput(d)
 		return v, ok, nil
 	}
-	if _, assigned := m.assignedChannel(cfg, d); !assigned {
+	ch, assigned := m.assignedChannel(cfg, d)
+	if !assigned {
 		return false, true, msgErr("not_assigned_digital", nil, "not assigned to an enabled digital input channel")
 	}
 	m.mu.Lock()
@@ -269,7 +284,7 @@ func (m *DigitalInputModule) readForIO(d DigitalInput) (value bool, handled bool
 	if err != nil {
 		return false, true, &msgError{Message: msg("gpio_read_failed", map[string]any{"detail": err.Error()}, "GPIO read: %v", err), wrapped: err}
 	}
-	return bits&(uint64(1)<<uint(idx)) != 0, true, nil
+	return (bits&(uint64(1)<<uint(idx)) != 0) != cfg.Channels[ch].Inverted, true, nil
 }
 
 // SetSimValue adjusts one channel's simulated level in real time (e.g.
@@ -290,12 +305,18 @@ func (m *DigitalInputModule) SetSimValue(d DigitalInput, level bool) error {
 	return nil
 }
 
+// DigitalInputChannelStatus reports one channel: High is the signal's
+// logical level (polarity applied - what the controller acts on),
+// PinHigh the electrical level on the connector (in simulation, the
+// level the pin would need to give High).
 type DigitalInputChannelStatus struct {
 	Index    int    `json:"index"`
 	Enabled  bool   `json:"enabled"`
 	Assigned string `json:"assigned,omitempty"`
 	Port     int    `json:"port"`
+	Inverted bool   `json:"inverted"`
 	High     bool   `json:"high"`
+	PinHigh  bool   `json:"pinHigh"`
 	Ok       bool   `json:"ok"`
 }
 
@@ -308,10 +329,11 @@ func (m *DigitalInputModule) Status() DigitalInputModuleStatus {
 	cfg := m.live.Snapshot().DigitalInputModule
 	st := DigitalInputModuleStatus{LiveEnabled: cfg.LiveEnabled}
 	for i, ch := range cfg.Channels {
-		cs := DigitalInputChannelStatus{Index: i, Enabled: ch.Enabled, Port: ch.Port}
+		cs := DigitalInputChannelStatus{Index: i, Enabled: ch.Enabled, Port: ch.Port, Inverted: ch.Inverted}
 		if ch.Enabled {
 			cs.Assigned = ch.Assigned.String()
 			cs.High, cs.Ok = m.ReadDigitalInput(ch.Assigned)
+			cs.PinHigh = cs.High != ch.Inverted
 		}
 		st.Channels = append(st.Channels, cs)
 	}

@@ -103,7 +103,9 @@
       {"enabled": true, "assigned": "Motor2Powered", "port": 5},
       {"enabled": true, "assigned": "HydrogenDetected", "port": 6},
       {"enabled": true, "assigned": "Nozzle350InUse", "port": 12},
-      {"enabled": true, "assigned": "Nozzle700InUse", "port": 13}
+      {"enabled": true, "assigned": "Nozzle700InUse", "port": 13},
+      {"enabled": true, "assigned": "Motor1OverCurrent", "port": 16, "inverted": true},
+      {"enabled": true, "assigned": "Motor2OverCurrent", "port": 16, "inverted": true}
     ]
   },
   "flowModule": {

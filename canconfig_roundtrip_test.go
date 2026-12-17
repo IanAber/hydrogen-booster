@@ -84,7 +84,11 @@ func TestDigitalInputModuleSurvivesFileRoundTrip(t *testing.T) {
 	base := DefaultConfig()
 	base.DigitalInputModule.Chip = "/dev/gpiochip3"
 	base.DigitalInputModule.LiveEnabled = true
+	// Swap Input-1 and Input-8, so the oil level switch moves to the
+	// over-current contacts' connector and they move to its old one.
 	base.DigitalInputModule.Channels[0].Port = 16
+	base.DigitalInputModule.Channels[6].Port = 2
+	base.DigitalInputModule.Channels[7].Port = 2
 
 	if err := SaveConfigFile(path, base); err != nil {
 		t.Fatal(err)
@@ -105,6 +109,12 @@ func TestDigitalInputModuleSurvivesFileRoundTrip(t *testing.T) {
 	}
 	if loaded.DigitalInputModule.Channels[0].Assigned != HydraulicOilLevel {
 		t.Errorf("Channels[0].Assigned = %v, want HydraulicOilLevel", loaded.DigitalInputModule.Channels[0].Assigned)
+	}
+	if ch := loaded.DigitalInputModule.Channels[6]; ch.Assigned != Motor1OverCurrent || ch.Port != 2 || !ch.Inverted {
+		t.Errorf("Channels[6] = %+v, want Motor1OverCurrent on port 2, inverted", ch)
+	}
+	if loaded.DigitalInputModule.Channels[0].Inverted {
+		t.Error("Channels[0] should not be inverted")
 	}
 }
 

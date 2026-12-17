@@ -426,6 +426,7 @@
           <th style="padding:6px 4px;" data-i18n="admin_enabled">Enabled</th>
           <th style="padding:6px 4px;" data-i18n="admin_assigned_to">Assigned to</th>
           <th style="padding:6px 4px;" data-i18n="admin_port_gpio0">Connector</th>
+          <th style="padding:6px 4px;" data-i18n="admin_polarity">Polarity</th>
         </tr>
       </thead>
       <tbody id="digitalInputRows"></tbody>
@@ -816,6 +817,8 @@ function digitalInputPortLabel(port) {
   return entry ? entry.label : String(port);
 }
 
+const OVERCURRENT_INPUTS = ['Motor1OverCurrent', 'Motor2OverCurrent'];
+
 function digitalInputOptions() {
   return [
     { value: '', label: t('opt_unused') },
@@ -825,6 +828,8 @@ function digitalInputOptions() {
     { value: 'HydrogenDetected', label: 'HydrogenDetected - ' + t('opt_hydrogen_detected') },
     { value: 'Nozzle350InUse', label: 'Nozzle350InUse - ' + t('opt_nozzle350_in_use') },
     { value: 'Nozzle700InUse', label: 'Nozzle700InUse - ' + t('opt_nozzle700_in_use') },
+    { value: 'Motor1OverCurrent', label: 'Motor1OverCurrent - ' + t('opt_motor1_overcurrent') },
+    { value: 'Motor2OverCurrent', label: 'Motor2OverCurrent - ' + t('opt_motor2_overcurrent') },
   ];
 }
 
@@ -846,6 +851,10 @@ function buildDigitalInputRows(channels) {
       <td><input type="checkbox" id="digitalCh${i}en" ${ch.enabled ? 'checked' : ''}></td>
       <td><select id="digitalCh${i}assigned">${options}</select></td>
       <td><select id="digitalCh${i}port">${portOptions}</select></td>
+      <td><select id="digitalCh${i}inverted">
+        <option value="false" ${ch.inverted ? '' : 'selected'}>${t('admin_polarity_normal')}</option>
+        <option value="true" ${ch.inverted ? 'selected' : ''}>${t('admin_polarity_inverted')}</option>
+      </select></td>
     `;
     tbody.appendChild(tr);
   });
@@ -860,6 +869,7 @@ function readDigitalInputRows() {
       enabled: document.getElementById(`digitalCh${i}en`).checked,
       assigned: document.getElementById(`digitalCh${i}assigned`).value,
       port: parseInt(document.getElementById(`digitalCh${i}port`).value, 10),
+      inverted: document.getElementById(`digitalCh${i}inverted`).value === 'true',
     });
   }
   return rows;
@@ -926,7 +936,22 @@ function markDuplicateAssignments() {
     dup = markDuplicateFields(readRelayChannelRows(), 'relayCh', ['assigned', 'port']) || dup;
   }
   if (document.getElementById('digitalCh0en')) {
-    dup = markDuplicateFields(readDigitalInputRows(), 'digitalCh', ['assigned', 'port']) || dup;
+    // Each connector serves one signal, except that the two motor
+    // over-current contacts may share one with the same polarity - see
+    // mayShareDigitalInputPort in liveconfig.go.
+    const rows = readDigitalInputRows();
+    dup = markDuplicateFields(rows, 'digitalCh', ['assigned']) || dup;
+    const byPort = {};
+    rows.forEach(r => { if (r.enabled) (byPort[r.port] = byPort[r.port] || []).push(r); });
+    const portOk = group => group.length === 1 ||
+      (group.every(r => OVERCURRENT_INPUTS.includes(r.assigned)) && group.every(r => r.inverted === group[0].inverted));
+    rows.forEach((r, i) => {
+      const el = document.getElementById(`digitalCh${i}port`);
+      if (!el) return;
+      const isDup = r.enabled && !portOk(byPort[r.port]);
+      el.classList.toggle('dup', isDup);
+      dup = dup || isDup;
+    });
   }
   if (document.getElementById('canCh0en')) {
     dup = markDuplicateFields(readCanChannelRows(), 'canCh', ['assigned']) || dup;
@@ -1482,6 +1507,11 @@ function sendDigitalSimValue(signalName, high) {
 //  - Nozzle350InUse/Nozzle700InUse: Lifted (green) when high, Returned
 //    when low.
 //  - HydrogenDetected: Detected (red) when high, Clear (green) when low
+//  - Motor1OverCurrent/Motor2OverCurrent: Tripped (red) when high, OK
+//    (green) when low - a trip emergency-stops the booster and locks
+//    out delivery (see superviseSafety).
+// "High" here is the signal's logical level, after the channel's
+// polarity is applied (c.high); c.pinHigh is the connector's own level.
 //    - high runs VentFan (see Controller.tickFans) and emergency-stops
 //    the booster (see superviseSafety).
 //  - Motor1Powered/Motor2Powered: compared against their pump's current
@@ -1505,6 +1535,9 @@ function digitalStatusLabel(c, pumpsOn, live) {
   }
   if (c.assigned === 'HydrogenDetected') {
     return c.high ? { text: t('admin_h2_detected'), cls: 'comms-bad' } : { text: t('admin_h2_clear'), cls: 'comms-ok' };
+  }
+  if (OVERCURRENT_INPUTS.includes(c.assigned)) {
+    return c.high ? { text: t('admin_overcurrent_tripped'), cls: 'comms-bad' } : { text: t('admin_overcurrent_ok'), cls: 'comms-ok' };
   }
   const pumpName = c.assigned === 'Motor1Powered' ? 'Pump1' : c.assigned === 'Motor2Powered' ? 'Pump2' : null;
   if (pumpName && pumpsOn && (pumpName in pumpsOn)) {
@@ -1555,7 +1588,7 @@ async function pollDigitalStatus() {
       if (st.liveEnabled) {
         return `<div class="reading-row">
           <div class="ch-name">${c.assigned}</div>
-          <div class="ch-raw">${digitalInputPortLabel(c.port)}</div>
+          <div class="ch-raw">${digitalInputPortLabel(c.port)}${c.ok ? ` &middot; ${t('admin_pin')} ${t(c.pinHigh ? 'diag_input_high' : 'diag_input_low')}` : ''}</div>
           <div class="ch-bar">${statusHtml}</div>
         </div>`;
       }

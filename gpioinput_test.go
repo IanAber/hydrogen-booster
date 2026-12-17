@@ -67,6 +67,8 @@ func TestDigitalInputModuleOpenLinesUsesEnabledChannelsInOrder(t *testing.T) {
 	cfg.DigitalInputModule.Channels[3] = DigitalInputChannelConfig{Enabled: false}
 	cfg.DigitalInputModule.Channels[4] = DigitalInputChannelConfig{Enabled: false}
 	cfg.DigitalInputModule.Channels[5] = DigitalInputChannelConfig{Enabled: false}
+	cfg.DigitalInputModule.Channels[6] = DigitalInputChannelConfig{Enabled: false}
+	cfg.DigitalInputModule.Channels[7] = DigitalInputChannelConfig{Enabled: false}
 	live := NewLiveConfig(cfg)
 
 	fake := &fakeDigitalInputLines{}
@@ -185,6 +187,8 @@ func TestDigitalInputModuleClosesBeforeReopeningOverlappingLines(t *testing.T) {
 	cfg.DigitalInputModule.Channels[3] = DigitalInputChannelConfig{Enabled: false}
 	cfg.DigitalInputModule.Channels[4] = DigitalInputChannelConfig{Enabled: false}
 	cfg.DigitalInputModule.Channels[5] = DigitalInputChannelConfig{Enabled: false}
+	cfg.DigitalInputModule.Channels[6] = DigitalInputChannelConfig{Enabled: false}
+	cfg.DigitalInputModule.Channels[7] = DigitalInputChannelConfig{Enabled: false}
 	live := NewLiveConfig(cfg)
 
 	var log []string
@@ -219,6 +223,8 @@ func TestDigitalInputSetSimValueRejectsUnassignedSignal(t *testing.T) {
 	cfg.DigitalInputModule.Channels[3] = DigitalInputChannelConfig{Enabled: false}
 	cfg.DigitalInputModule.Channels[4] = DigitalInputChannelConfig{Enabled: false}
 	cfg.DigitalInputModule.Channels[5] = DigitalInputChannelConfig{Enabled: false}
+	cfg.DigitalInputModule.Channels[6] = DigitalInputChannelConfig{Enabled: false}
+	cfg.DigitalInputModule.Channels[7] = DigitalInputChannelConfig{Enabled: false}
 	live := NewLiveConfig(cfg)
 	dim := NewDigitalInputModule(live, nil)
 

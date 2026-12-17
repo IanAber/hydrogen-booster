@@ -345,12 +345,16 @@ async function poll() {
     document.getElementById('stopBtn').disabled = !running;
     document.getElementById('clearFaultBtn').style.display = (s.phase === 'fault') ? 'block' : 'none';
     const lockoutNotice = document.getElementById('sensorLockoutNotice');
-    const lockout = s.tempSensorLockout || s.pressureSensorLockout;
+    const sensorLockout = s.tempSensorLockout || s.pressureSensorLockout;
+    const lockout = sensorLockout || s.motorOverCurrentLockout;
     lockoutNotice.style.display = lockout ? 'block' : 'none';
     if (lockout) {
-      lockoutNotice.textContent = t(
+      const notices = [];
+      if (s.motorOverCurrentLockout) notices.push(t('op_motor_lockout'));
+      if (sensorLockout) notices.push(t(
         s.tempSensorLockout && s.pressureSensorLockout ? 'op_sensors_lockout'
-        : s.tempSensorLockout ? 'op_temp_lockout' : 'op_pressure_lockout');
+        : s.tempSensorLockout ? 'op_temp_lockout' : 'op_pressure_lockout'));
+      lockoutNotice.textContent = notices.join(' ');
     }
     document.getElementById('manualModeNotice').style.display = s.manualMode ? '' : 'none';
 

@@ -477,7 +477,7 @@ async function lookupCode(code) {
 let jobRunning = false;
 let wasJobRunning = false;
 let manualModeActive = false;
-let sensorLockout = false; // a temperature/pressure sensor fault is latched - see Status.TempSensorLockout/PressureSensorLockout
+let sensorLockout = false; // a temperature/pressure sensor or motor over-current fault is latched - see Status.TempSensorLockout/PressureSensorLockout/MotorOverCurrentLockout
 
 // Without real mass instrumentation there's nothing to record a
 // customer code against (see MassMeasurementEnabled's doc comment in
@@ -621,13 +621,15 @@ async function poll() {
 
     jobRunning = !!s.running; // filling, venting or the final vent
     manualModeActive = !!s.manualMode;
-    // A latched temperature or pressure sensor fault - see
-    // Controller.sensorLockoutLocked.
-    sensorLockout = !!(s.tempSensorLockout || s.pressureSensorLockout);
+    // A latched temperature/pressure sensor or motor over-current
+    // fault - see Controller.sensorLockoutLocked and
+    // Controller.motorOverCurrentLockoutLocked.
+    sensorLockout = !!(s.tempSensorLockout || s.pressureSensorLockout || s.motorOverCurrentLockout);
     document.getElementById('sensorLockoutAlert').style.display = sensorLockout ? 'block' : 'none';
     if (sensorLockout) {
       document.getElementById('sensorLockoutText').textContent = t(
-        s.tempSensorLockout && s.pressureSensorLockout ? 'cust_sensors_lockout'
+        s.motorOverCurrentLockout ? 'cust_motor_lockout'
+        : s.tempSensorLockout && s.pressureSensorLockout ? 'cust_sensors_lockout'
         : s.tempSensorLockout ? 'cust_temp_lockout' : 'cust_pressure_lockout');
     }
     applyNozzleStatus(s.nozzles);

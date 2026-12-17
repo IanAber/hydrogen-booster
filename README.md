@@ -76,6 +76,26 @@ no hardware attached.
   that the operator must acknowledge (`Clear Fault` button / `/api/clearfault`)
   before starting another job.
 
+- **Pump motor over current** (`Motor1OverCurrent`/`Motor2OverCurrent`
+  digital inputs): a dry contact from each hydraulic pump motor's
+  overload. A trip emergency-stops the booster and latches a lockout
+  (`motorOverCurrentLockout` in `/api/status`): the customer screen
+  disables Start and the operator screen says to check the motor before
+  clearing the fault. Start is also refused while a contact is still
+  tripped. The board has fewer inputs than signals, so by default both
+  contacts share Input-8 (wired in series) and a trip faults both
+  motors; give each its own connector on the admin screen once one is
+  free. Only these two signals may share a connector.
+
+- **Digital input polarity**: every digital input row on the admin
+  screen has a Polarity - Normal (a high input is the active state: oil
+  low, motor stopped, hydrogen detected, nozzle lifted, over current) or
+  Inverted (a low input is, e.g. a normally-closed contact, so a broken
+  wire also reads as the fault). The over-current inputs default to
+  Inverted. A config file saved before these inputs existed loads with
+  them unassigned; with live digital data on, that stops the booster as
+  an unreadable input until they're assigned.
+
 - **Mass estimate** (`gas.go`): there's no flow meter in the sensor list
   you described, so delivered mass is estimated from how much the mass of
   gas *in the storage tank bank* has dropped (pressure + temperature +
