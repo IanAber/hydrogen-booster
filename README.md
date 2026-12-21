@@ -47,49 +47,14 @@ no hardware attached.
   chosen output solenoid (`H2Output350` or `H2Output700`). Both stages run
   until *either* target is reached, then stop and all three hydrogen
   solenoids close (as they also do on an operator stop or fault). On a
-  system with the 700 bar option the 700 bar vent (`VentValve`) then
-  runs after every completed fill, with every supply valve still shut,
-  stepping down on output pressure (`Controller.tickVent`):
-  1. pulsed 35 ms open / 300 ms closed;
-  2. at or below the **intermediate pressure** (200 bar), pulsed
-     60 ms open / 150 ms closed;
-  3. at or below the **third stage pressure** (100 bar), held open;
-  4. at or below the **final pressure** (0 bar), closed - the fill is
-     complete.
-
-  If the final pressure isn't reached within the **maximum vent time**
-  (2 minutes) the vent closes anyway and the fill completes, with an
-  error logged, so a sensor that never reads quite zero can't leave the
-  skid venting with new fills refused.
-
-  Every pressure, pulse time (in 5 ms steps) and the maximum time (in
-  seconds) is set on the admin screen; the figures above are the
-  defaults. An on time, or any off time other than 0, must be at least
-  25 ms - the time the vent solenoid needs to react. Each step latches,
-  so a reading bouncing back over a threshold doesn't undo it. The pulses are timed
-  by their own goroutine, not the 100 ms control loop, so on times far
-  shorter than the poll period are honoured.
-
-- **Final vent** (`Controller.tickFinalVent`, 700 bar systems only): after
-  a fill's pulsed vent an idle period starts (admin screen, seconds); any
-  tap or key press on the customer or operator screen (`POST
-  /api/activity`) restarts it. Once it runs out the final vent always
-  runs, whatever the line pressure: the 700 bar output opens with the
-  vent closed, repressurising the line from the last cylinder for the
-  **repressurise time** (default 2 s, admin screen, ms) - no pressure
-  step is acted on until then, since the line may start near 0 bar -
-  then the vent pulses; at 350 bar or less the 350 bar output opens
-  too; at the **Main Vent Pressure** the vent is held fully open; below
-  the **Idle Pressure** the vent and all three hydrogen valves close. The
-  Vent Active LED flashes at 1 Hz throughout, and the screens show the
-  phase as "Final vent" (`depressurising`) - Start is refused, Stop
-  aborts it.
+  system with the 700 bar option the 700 bar vent then runs, followed
+  later by the final vent - see [Venting cycle](#venting-cycle-700-bar-systems).
 
 - **Status LEDs** (`ledmodule.go`, `Controller.tickLeds`): four indicator
   LEDs on the board's digital output connectors (Output 0-7 = GPIO17, 19,
   20, 21, 22, 23, 24, 26 on gpiochip0). H2 Inlet Active, 350Bar Active and
-  700Bar Active follow their solenoids; Vent Active is lit for the whole
-  vent cycle. Each LED's output is picked on the admin screen, and a save
+  700Bar Active follow their solenoids; Vent Active is lit through the
+  post-fill vent and flashes at 1 Hz through the final vent. Each LED's output is picked on the admin screen, and a save
   that puts two LEDs on the same output is refused.
 
 - **Safety interlocks** (`Controller.superviseSafety`): both hydraulic
@@ -126,6 +91,120 @@ no hardware attached.
   compressibility correction). **This is an HMI-quality estimate, not a
   custody-transfer or fuelling-protocol grade measurement** — see the
   comment at the top of `gas.go`.
+
+## Venting cycle (700 bar systems)
+
+On a system with the 700 bar option (`Nozzles.Has700Bar`), every
+completed fill - through either nozzle - is followed by two separate
+vents of the delivery line through `VentValve`:
+
+1. the **post-fill vent**, straight away, with every hydrogen valve shut;
+2. the **final vent**, after the screens have been left alone for a
+   while, which reopens the output valves and depressurises the line
+   again.
+
+A 350 bar only system has neither: the fill goes straight to Complete.
+
+All pressures below are the hydrogen **output pressure**, median-filtered
+(`OutputPressureFilterSamples`) to reject the check valve's spikes. All
+defaults can be changed on the admin screen (Tank & Vent) or in the
+config file.
+
+### Post-fill vent (`Controller.tickVent`, phase `venting`)
+
+When either fill target is reached the stages and pumps stop and
+`H2Input`, `H2Output350` and `H2Output700` all close. The vent then
+steps down on output pressure:
+
+| Stage | Starts when output pressure is | Vent | Default |
+|---|---|---|---|
+| 1 | (immediately) | pulsed | 35 ms open / 300 ms closed |
+| 2 | at or below the **intermediate pressure** | pulsed slower | 200 bar; 60 ms open / 150 ms closed |
+| 3 | at or below the **third stage pressure** | held fully open | 100 bar |
+| end | at or below the **final pressure** | closed - fill Complete | 0 bar |
+
+- Each stage latches: a reading that bounces back over a threshold
+  doesn't return to an earlier stage. A fill that ends below a threshold
+  goes straight to the matching stage.
+- **Maximum vent time** (default 2 minutes): if the final pressure
+  hasn't been reached by then - e.g. a sensor that never reads quite
+  zero - the vent closes and the fill completes anyway, with an error
+  logged. Without this the skid would sit in `venting` with new fills
+  refused.
+- When the vent ends (either way) the final vent is armed.
+
+### Final vent (`Controller.tickFinalVent`, phase `depressurising`)
+
+1. **Idle wait** (default 2 minutes). Any tap or key press on the
+   customer or operator screen (`POST /api/activity`) restarts it, and
+   manual piston control holds it off.
+2. **Repressurise** (default 2 s). `H2Output700` opens with `H2Input`
+   shut and the vent closed, so the line refills from the last
+   cylinder. The final vent always runs, however low the line pressure
+   is when the wait ends. No pressure step below is acted on until the
+   repressurise time is over, because the line may start near 0 bar.
+3. **Pulse** the vent with the stage 1 on/off times (35/300 ms).
+4. At or below **350 bar**, `H2Output350` opens too, so both nozzle
+   lines vent.
+5. At or below the **Main Vent Pressure** (default 50 bar) the vent is
+   held fully open.
+6. Below the **Idle Pressure** (default 5 bar) the vent and all three
+   hydrogen valves close and the phase returns to Complete. A line that
+   didn't repressurise above the Idle Pressure is closed up as soon as
+   the repressurise time ends.
+
+Steps 4 and 5 latch like the post-fill vent's stages. The final vent runs
+once per fill.
+
+### Starting, stopping and faults
+
+- **Start** is refused during both vents. Starting a new fill during the
+  idle wait cancels that fill's final vent; the new fill arms its own.
+- **Stop** during either vent closes the vent and every hydrogen valve,
+  and cancels the final vent.
+- A **fault** does the same. If the output pressure becomes unreadable
+  mid-vent the valves stay as they are until `superviseSafety` raises
+  the sensor fault, which closes them.
+- The vent can never be reopened after a Stop or fault: each pulse
+  re-checks the phase under the controller lock before switching the
+  valve.
+
+### Pulse timing
+
+The vent pulses are far shorter than the 100 ms control loop, so they
+are driven by their own goroutine (`Controller.runVentPulses`), switching
+the valve to the millisecond. The control loop only decides when pulsing
+starts, changes speed and stops. Pulse on/off times are set in **5 ms
+steps**, and an on time, or any off time other than 0, must be **at
+least 25 ms** - the time the vent solenoid needs to react. An off time of
+0 holds the vent open for that stage.
+
+### Indicators
+
+- **Vent Active LED**: lit for the whole post-fill vent, flashing at
+  1 Hz throughout the final vent.
+- **700Bar / 350Bar Active LEDs**: follow their solenoids, so they light
+  as the final vent opens each output.
+- The screens show the phases as "Venting" and "Final vent".
+
+### Settings
+
+| Admin screen | Config file key | Default |
+|---|---|---|
+| Vent pulse on / off time | `vent.onTimeMs` / `vent.offTimeMs` | 35 / 300 ms |
+| Vent intermediate pressure (slow pulse) | `vent.slowPressureBar` | 200 bar |
+| Vent slow pulse on / off time | `vent.slowOnTimeMs` / `vent.slowOffTimeMs` | 60 / 150 ms |
+| Vent third stage pressure (held open) | `vent.openPressureBar` | 100 bar |
+| Vent final pressure (vent closes) | `vent.endPressureBar` | 0 bar |
+| Vent maximum time | `vent.maxTimeSec` | 120 s |
+| Idle period before final vent | `finalVent.idlePeriodSec` | 120 s |
+| Final vent repressurise time | `finalVent.repressuriseTimeMs` | 2000 ms |
+| Main Vent Pressure | `finalVent.mainVentPressureBar` | 50 bar |
+| Idle Pressure | `finalVent.idlePressureBar` | 5 bar |
+
+A save is refused unless intermediate > third stage > final ≥ 0 bar,
+Main Vent Pressure > Idle Pressure, and the pulse times follow the rules
+above.
 
 ## Persisting configuration to a file
 
@@ -186,7 +265,9 @@ operator or engineer adjust, on the fly, with no restart:
   temperature, sensor max age, max synchronisation stroke lead
 - **Tank** bank volume/nominal pressure/temperature (used for the mass
   estimate)
-- **Vent pressures and pulse on/off times** (ms) for the 700 bar post-fill vent, and the final vent's pulse
+- **Venting**: the post-fill vent's pressures, pulse on/off times and
+  maximum time, and the final vent's idle period, repressurise time and
+  pressures (see [Venting cycle](#venting-cycle-700-bar-systems))
 - The control-loop **poll period**
 
 Backed by `GET`/`POST /api/config` (`liveconfig.go`, `configfile.go`,
