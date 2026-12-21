@@ -17,12 +17,20 @@ type finalVentRig struct {
 
 func newFinalVentRig(t *testing.T) *finalVentRig {
 	cfg := DefaultConfig()
-	cfg.Vent = VentConfig{Duration: time.Second, PulsePeriod: time.Second, DutyCyclePercent: 50}
+	cfg.Vent = VentConfig{Duration: time.Second, OnTime: 15 * time.Millisecond, OffTime: 300 * time.Millisecond}
 	cfg.FinalVent = FinalVentConfig{IdlePeriod: time.Minute, MainVentPressureBar: 50, IdlePressureBar: 5}
 	io := NewSimulatedIO()
 	io.Close() // stop the background physics - pressure is set by hand below
 	c := NewController(NewLiveConfig(cfg), io)
+	stepVentPulsesByHand(c)
 	return &finalVentRig{t: t, c: c, io: io}
+}
+
+// pulse steps the current vent pulse train, reporting whether it's
+// still running.
+func (r *finalVentRig) pulse() bool {
+	_, ok := r.c.ventPulseStep(r.c.ventPulseGen)
+	return ok
 }
 
 func (r *finalVentRig) setPressure(bar float64) {
@@ -80,25 +88,32 @@ func TestFinalVentSequence(t *testing.T) {
 
 	start := idleFrom.Add(time.Minute)
 	c.tickFinalVent(start)
-	r.expect("final vent start (pulse open)", PhaseDepressurising, true, false, true, false)
+	r.expect("final vent start", PhaseDepressurising, false, false, true, false)
 	if !c.Status().Running {
 		t.Error("Status.Running should be true during the final vent")
 	}
-
-	c.tickFinalVent(start.Add(600 * time.Millisecond))
-	r.expect("pulse closed half", PhaseDepressurising, false, false, true, false)
+	r.pulse()
+	r.expect("pulse open", PhaseDepressurising, true, false, true, false)
+	r.pulse()
+	r.expect("pulse closed", PhaseDepressurising, false, false, true, false)
 
 	r.setPressure(351)
 	c.tickFinalVent(start.Add(1100 * time.Millisecond))
+	r.pulse()
 	r.expect("above 350", PhaseDepressurising, true, false, true, false)
 
 	r.setPressure(350)
 	c.tickFinalVent(start.Add(1600 * time.Millisecond))
+	r.pulse()
 	r.expect("350 reached", PhaseDepressurising, false, false, true, true)
 
 	r.setPressure(50)
 	c.tickFinalVent(start.Add(2600 * time.Millisecond))
-	r.expect("main vent - held open in the closed half", PhaseDepressurising, true, false, true, true)
+	r.expect("main vent - held open from a closed pulse", PhaseDepressurising, true, false, true, true)
+	if r.pulse() {
+		t.Error("pulsing should stop once the vent is held open")
+	}
+	r.expect("main vent - pulse train ended", PhaseDepressurising, true, false, true, true)
 
 	r.setPressure(60) // a bounce back over main vent pressure doesn't resume pulsing
 	c.tickFinalVent(start.Add(3600 * time.Millisecond))
@@ -125,6 +140,7 @@ func TestFinalVentWaitsForInactivity(t *testing.T) {
 	r.c.tickFinalVent(activity.Add(time.Minute - time.Second))
 	r.expect("activity restarted the wait", PhaseComplete, false, false, false, false)
 	r.c.tickFinalVent(activity.Add(time.Minute))
+	r.pulse()
 	r.expect("idle after activity", PhaseDepressurising, true, false, true, false)
 }
 
@@ -174,7 +190,10 @@ func TestStartRefusedAndStopAllowedDuringFinalVent(t *testing.T) {
 	if err := r.c.Start(JobRequest{TargetPressureBar: 300, TargetMassKg: 999, Nozzle: Nozzle350}); err == nil {
 		t.Fatal("Start should be refused during the final vent")
 	}
+	r.pulse()
 	r.c.Stop()
+	r.pulse()
+	r.pulse()
 	r.c.tickFinalVent(idleFrom.Add(time.Minute + 100*time.Millisecond))
 	r.expect("stopped", PhaseIdle, false, false, false, false)
 }

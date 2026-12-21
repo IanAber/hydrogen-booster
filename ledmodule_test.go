@@ -20,6 +20,7 @@ func TestLedsFollowDeliveryState(t *testing.T) {
 	io := NewSimulatedIO()
 	defer io.Close()
 	c := NewController(live, io)
+	stepVentPulsesByHand(c)
 
 	check := func(stage string, inlet, b350, b700, vent bool) {
 		t.Helper()
@@ -46,10 +47,11 @@ func TestLedsFollowDeliveryState(t *testing.T) {
 	}
 	c.superviseJob()
 	check("venting", false, false, false, true)
-	// The vent LED stays on through the closed half of a pulse too.
-	c.tickVent(c.ventStartedAt.Add(900 * time.Millisecond))
+	// The vent LED stays on while the valve is closed between pulses too.
+	c.ventPulseStep(c.ventPulseGen) // open
+	c.ventPulseStep(c.ventPulseGen) // closed
 	if on, _ := io.RelayState(VentValve); on {
-		t.Fatal("expected the vent valve closed at 900ms of a 50% 1s pulse")
+		t.Fatal("expected the vent valve closed between pulses")
 	}
 	check("venting, valve closed", false, false, false, true)
 	c.Stop()

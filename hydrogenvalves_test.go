@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 )
@@ -13,6 +14,12 @@ func relayOn(t *testing.T, io IO, r RelayOutput) bool {
 		t.Fatal(err)
 	}
 	return on
+}
+
+// stepVentPulsesByHand stops c starting real pulse train goroutines, so
+// a test can step the train itself with ventPulseStep.
+func stepVentPulsesByHand(c *Controller) {
+	c.runVentPulseTrain = func(uint64) {}
 }
 
 func TestStartOpensInputAndSelectedOutput(t *testing.T) {
@@ -100,11 +107,12 @@ func completeFill(t *testing.T, c *Controller, io *SimulatedIO, nozzle NozzleSiz
 
 func TestCompletionClosesValvesAndPulsesVent(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Vent = VentConfig{Duration: 3 * time.Second, PulsePeriod: time.Second, DutyCyclePercent: 25}
+	cfg.Vent = VentConfig{Duration: 3 * time.Second, OnTime: 15 * time.Millisecond, OffTime: 300 * time.Millisecond}
 	live := NewLiveConfig(cfg)
 	io := NewSimulatedIO()
 	defer io.Close()
 	c := NewController(live, io)
+	stepVentPulsesByHand(c)
 
 	// A 350 bar fill still vents on a system with the 700 bar option.
 	completeFill(t, c, io, Nozzle350)
@@ -118,27 +126,32 @@ func TestCompletionClosesValvesAndPulsesVent(t *testing.T) {
 	}
 
 	start := c.ventStartedAt
-	for _, step := range []struct {
-		at   time.Duration
+	gen := c.ventPulseGen
+	for i, want := range []struct {
 		open bool
+		hold time.Duration
 	}{
-		{0, true},
-		{200 * time.Millisecond, true},
-		{300 * time.Millisecond, false},
-		{900 * time.Millisecond, false},
-		{1100 * time.Millisecond, true},
-		{1500 * time.Millisecond, false},
-		{2050 * time.Millisecond, true},
+		{true, 15 * time.Millisecond},
+		{false, 300 * time.Millisecond},
+		{true, 15 * time.Millisecond},
+		{false, 300 * time.Millisecond},
 	} {
-		c.tickVent(start.Add(step.at))
-		if got := relayOn(t, io, VentValve); got != step.open {
-			t.Errorf("vent at %v = %v, want %v", step.at, got, step.open)
+		hold, ok := c.ventPulseStep(gen)
+		if !ok {
+			t.Fatalf("pulse train ended at step %d", i)
 		}
-		if got := c.Status().Phase; got != PhaseVenting {
-			t.Fatalf("phase at %v = %v, want venting", step.at, got)
+		if got := relayOn(t, io, VentValve); got != want.open || hold != want.hold {
+			t.Errorf("step %d: vent = %v for %v, want %v for %v", i, got, hold, want.open, want.hold)
 		}
 	}
+	c.tickVent(start.Add(3*time.Second - time.Millisecond))
+	if got := c.Status().Phase; got != PhaseVenting {
+		t.Fatalf("phase = %v, want still venting just before the duration", got)
+	}
 	c.tickVent(start.Add(3 * time.Second))
+	if _, ok := c.ventPulseStep(gen); ok {
+		t.Error("pulse train should end with the vent duration")
+	}
 	if relayOn(t, io, VentValve) {
 		t.Error("vent should be closed once the duration has elapsed")
 	}
@@ -168,12 +181,16 @@ func TestStopDuringVentLeavesVentClosed(t *testing.T) {
 	io := NewSimulatedIO()
 	defer io.Close()
 	c := NewController(live, io)
+	stepVentPulsesByHand(c)
 	completeFill(t, c, io, Nozzle700)
-	c.tickVent(c.ventStartedAt)
+	gen := c.ventPulseGen
+	c.ventPulseStep(gen)
 	if !relayOn(t, io, VentValve) {
 		t.Fatal("vent should be open at the start of its first pulse")
 	}
 	c.Stop()
+	c.ventPulseStep(gen) // would close
+	c.ventPulseStep(gen) // would re-open
 	c.tickVent(c.ventStartedAt)
 	if relayOn(t, io, VentValve) {
 		t.Error("vent re-opened after Stop")
@@ -183,22 +200,98 @@ func TestStopDuringVentLeavesVentClosed(t *testing.T) {
 func TestVentDTOValidation(t *testing.T) {
 	base := DefaultConfig()
 	for _, tc := range []struct {
-		period int
-		duty   float64
-		ok     bool
+		on, off int
+		ok      bool
 	}{
-		{1000, 50, true},
-		{1000, 100, true},
-		{0, 50, false},
-		{1000, 0, false},
-		{1000, 101, false},
+		{15, 300, true},
+		{1, 0, true},
+		{0, 300, false},
+		{-1, 300, false},
+		{15, -1, false},
 	} {
 		dto := ToDTO(base)
-		dto.Vent.PulsePeriodMs = &tc.period
-		dto.Vent.DutyCyclePercent = &tc.duty
-		_, err := FromDTO(base, dto)
+		dto.Vent.OnTimeMs = &tc.on
+		dto.Vent.OffTimeMs = &tc.off
+		got, err := FromDTO(base, dto)
 		if (err == nil) != tc.ok {
-			t.Errorf("period %d duty %v: err = %v, want ok=%v", tc.period, tc.duty, err, tc.ok)
+			t.Errorf("on %d off %d: err = %v, want ok=%v", tc.on, tc.off, err, tc.ok)
+		}
+		if err == nil && (got.Vent.OnTime != time.Duration(tc.on)*time.Millisecond || got.Vent.OffTime != time.Duration(tc.off)*time.Millisecond) {
+			t.Errorf("on %d off %d: got %+v", tc.on, tc.off, got.Vent)
+		}
+	}
+}
+
+func TestDefaultVentPulseTimes(t *testing.T) {
+	v := DefaultConfig().Vent
+	if v.OnTime != 15*time.Millisecond || v.OffTime != 300*time.Millisecond {
+		t.Errorf("default vent pulse = %v on / %v off, want 15ms / 300ms", v.OnTime, v.OffTime)
+	}
+	dto := ventToDTO(v)
+	if *dto.OnTimeMs != 15 || *dto.OffTimeMs != 300 {
+		t.Errorf("DTO = %d/%d ms, want 15/300", *dto.OnTimeMs, *dto.OffTimeMs)
+	}
+}
+
+// ventEdgeIO records when VentValve changes state.
+type ventEdgeIO struct {
+	IO
+	mu    sync.Mutex
+	edges []ventEdge
+}
+
+type ventEdge struct {
+	at   time.Time
+	open bool
+}
+
+func (v *ventEdgeIO) SetRelay(r RelayOutput, on bool) error {
+	if r == VentValve {
+		v.mu.Lock()
+		if n := len(v.edges); n == 0 || v.edges[n-1].open != on {
+			v.edges = append(v.edges, ventEdge{time.Now(), on})
+		}
+		v.mu.Unlock()
+	}
+	return v.IO.SetRelay(r, on)
+}
+
+// The real pulse train holds the vent open for the on time even though
+// it's far shorter than the control loop's poll period.
+func TestVentPulseTrainRealTiming(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Vent = VentConfig{Duration: time.Hour, OnTime: 15 * time.Millisecond, OffTime: 40 * time.Millisecond}
+	sim := NewSimulatedIO()
+	defer sim.Close()
+	io := &ventEdgeIO{IO: sim}
+	c := NewController(NewLiveConfig(cfg), io)
+	c.mu.Lock()
+	c.phase = PhaseVenting
+	c.startVentPulsesLocked()
+	c.mu.Unlock()
+	time.Sleep(250 * time.Millisecond)
+	c.Stop()
+	time.Sleep(60 * time.Millisecond)
+
+	io.mu.Lock()
+	edges := append([]ventEdge(nil), io.edges...)
+	io.mu.Unlock()
+	if len(edges) < 6 {
+		t.Fatalf("only %d vent edges in 250ms, want several 15/40ms pulses", len(edges))
+	}
+	if !edges[0].open || edges[len(edges)-1].open {
+		t.Errorf("train should start open and finish closed after Stop: %+v", edges)
+	}
+	// Generous tolerance for a loaded test machine; on time well under
+	// the 100ms poll period is the point.
+	for i := 0; i+1 < len(edges)-1; i++ {
+		d := edges[i+1].at.Sub(edges[i].at)
+		want := 40 * time.Millisecond
+		if edges[i].open {
+			want = 15 * time.Millisecond
+		}
+		if d < want || d > want+10*time.Millisecond {
+			t.Errorf("edge %d (open=%v) held %v, want ~%v", i, edges[i].open, d, want)
 		}
 	}
 }
@@ -229,7 +322,7 @@ func TestLegacyConfigGainsHydrogenRelaysAndVentPulse(t *testing.T) {
 			t.Errorf("channel %d = %+v, want enabled %v", i, ch, r)
 		}
 	}
-	if got.Vent.Duration != 4*time.Second || got.Vent.PulsePeriod != base.Vent.PulsePeriod || got.Vent.DutyCyclePercent != base.Vent.DutyCyclePercent {
+	if got.Vent.Duration != 4*time.Second || got.Vent.OnTime != base.Vent.OnTime || got.Vent.OffTime != base.Vent.OffTime {
 		t.Errorf("vent = %+v, want 4s with default pulse settings", got.Vent)
 	}
 }

@@ -268,15 +268,17 @@ type TankConfig struct {
 
 // VentConfig times the 700 bar vent (VentValve), pulsed after every
 // completed fill on a system with the 700 bar option (see
-// Controller.tickVent): for Duration in total it repeats a cycle of
-// PulsePeriod, open for DutyCyclePercent of each cycle and closed for the
-// rest. 100% holds it open for the whole Duration; 0 Duration skips
-// venting. Pulse edges land on control-loop ticks, so on/off times
-// shorter than PollPeriod are rounded to it.
+// Controller.tickVent) and during the final vent: for Duration in total
+// it repeats a cycle of open for OnTime then closed for OffTime. 0
+// OffTime holds it open for the whole Duration; 0 Duration skips the
+// post-fill vent. The pulses are timed by their own goroutine (see
+// Controller.runVentPulses), not the control loop, so on/off times are
+// honoured to the millisecond even though they're far shorter than
+// PollPeriod. Both are set in whole milliseconds from the admin screen.
 type VentConfig struct {
-	Duration         time.Duration // total time the vent is pulsed for
-	PulsePeriod      time.Duration // length of one open+closed cycle
-	DutyCyclePercent float64       // 1-100: share of each cycle the vent is open
+	Duration time.Duration // total time the vent is pulsed for after a fill
+	OnTime   time.Duration // > 0: how long the vent is held open each pulse
+	OffTime  time.Duration // >= 0: how long it's then closed before the next
 }
 
 // FinalVentConfig controls the final vent that depressurises the
@@ -456,7 +458,7 @@ func DefaultConfig() Config {
 			SensorMaxAge: 2 * time.Second,
 		},
 		Tank:       TankConfig{VolumeLitres: 300, NominalPressureBar: 200, NominalTempC: 15},
-		Vent:       VentConfig{Duration: 5 * time.Second, PulsePeriod: time.Second, DutyCyclePercent: 50},
+		Vent:       VentConfig{Duration: 5 * time.Second, OnTime: 15 * time.Millisecond, OffTime: 300 * time.Millisecond},
 		FinalVent:  FinalVentConfig{IdlePeriod: 2 * time.Minute, MainVentPressureBar: 50, IdlePressureBar: 5},
 		VentFan:    VentFanConfig{OffDelay: 10 * time.Second},
 		CoolingFan: CoolingFanConfig{SetpointC: 50},

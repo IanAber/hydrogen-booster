@@ -48,8 +48,11 @@ no hardware attached.
   until *either* target is reached, then stop and all three hydrogen
   solenoids close (as they also do on an operator stop or fault). On a
   system with the 700 bar option the 700 bar vent (`VentValve`) is then
-  pulsed open at a configurable duty cycle/period for a configurable
-  total duration, after every completed fill.
+  pulsed - open for a configurable on time (default 15 ms), closed for a
+  configurable off time (default 300 ms), both in milliseconds - for a
+  configurable total duration, after every completed fill. The pulses
+  are timed by their own goroutine, not the 100 ms control loop, so
+  on times far shorter than the poll period are honoured.
 
 - **Final vent** (`Controller.tickFinalVent`, 700 bar systems only): after
   a fill's pulsed vent an idle period starts (admin screen, seconds); any
@@ -163,7 +166,7 @@ operator or engineer adjust, on the fly, with no restart:
   temperature, sensor max age, max synchronisation stroke lead
 - **Tank** bank volume/nominal pressure/temperature (used for the mass
   estimate)
-- **Vent pulse duration, period and duty cycle** for the 700 bar completion sequence
+- **Vent pulse duration, on time and off time** (ms) for the 700 bar completion sequence and final vent
 - The control-loop **poll period**
 
 Backed by `GET`/`POST /api/config` (`liveconfig.go`, `configfile.go`,

@@ -149,6 +149,15 @@ type Controller struct {
 	// times the pulsed vent from it.
 	ventStartedAt time.Time
 
+	// Vent pulse train state (see startVentPulsesLocked). ventPulseGen
+	// identifies the current train - bumping it ends any running one.
+	// ventPulseIsOpen is the state the train last drove VentValve to.
+	// runVentPulseTrain starts the train's goroutine; tests replace it
+	// to step the train by hand via ventPulseStep.
+	ventPulseGen      uint64
+	ventPulseIsOpen   bool
+	runVentPulseTrain func(gen uint64)
+
 	// Final vent state (see tickFinalVent). finalVentArmed is set when a
 	// fill's pulsed vent ends on a 700 bar system; the final vent starts
 	// once FinalVent.IdlePeriod passes with no UI activity after
@@ -199,6 +208,7 @@ func (c *Controller) SetValidCodes(v *ValidCodes) {
 
 func NewController(live *LiveConfig, io IO) *Controller {
 	c := &Controller{live: live, io: io, phase: PhaseIdle}
+	c.runVentPulseTrain = func(gen uint64) { go c.runVentPulses(gen) }
 	c.stages = NewStages(live, io)
 
 	// The two circuits always reverse together (see Stages' doc
@@ -1163,8 +1173,9 @@ func (c *Controller) superviseJob() {
 	case snap.Nozzles.Has700Bar && snap.Vent.Duration > 0:
 		c.phase = PhaseVenting
 		c.ventStartedAt = now
-		log.Printf("Target reached (%.1f bar, %.3f kg) - pulsing 700 bar vent for %s (%.0f%% of every %s)",
-			outP, mass, snap.Vent.Duration, snap.Vent.DutyCyclePercent, snap.Vent.PulsePeriod)
+		c.startVentPulsesLocked()
+		log.Printf("Target reached (%.1f bar, %.3f kg) - pulsing 700 bar vent for %s (%s open, %s closed)",
+			outP, mass, snap.Vent.Duration, snap.Vent.OnTime, snap.Vent.OffTime)
 	case snap.Nozzles.Has700Bar:
 		c.phase = PhaseComplete
 		log.Printf("Target reached (%.1f bar, %.3f kg) - hydrogen valves closed", outP, mass)
@@ -1183,14 +1194,64 @@ func (c *Controller) armFinalVentLocked(now time.Time) {
 	log.Printf("Final vent in %s unless the screens are used", c.live.Snapshot().FinalVent.IdlePeriod)
 }
 
-// ventPulseOpen is whether a pulsed vent that started elapsed ago is in
-// the open part of its cycle (see VentConfig).
-func ventPulseOpen(vent VentConfig, elapsed time.Duration) bool {
-	if vent.PulsePeriod <= 0 || vent.DutyCyclePercent >= 100 {
-		return true
+// startVentPulsesLocked starts a new pulse train on VentValve (open for
+// Vent.OnTime, closed for Vent.OffTime, repeating), ending any previous
+// one. The on/off times are far shorter than the control loop's poll
+// period, so the train runs in its own goroutine rather than on control
+// loop ticks. It runs for as long as ventPulsingLocked holds - leaving
+// the pulsing phase (completion, Stop, a fault) or calling
+// stopVentPulsesLocked ends it. c.mu must be held.
+func (c *Controller) startVentPulsesLocked() {
+	c.ventPulseGen++
+	c.ventPulseIsOpen = false
+	c.runVentPulseTrain(c.ventPulseGen)
+}
+
+// stopVentPulsesLocked ends the running pulse train, leaving VentValve
+// as it is - the caller sets it. c.mu must be held.
+func (c *Controller) stopVentPulsesLocked() {
+	c.ventPulseGen++
+}
+
+// ventPulsingLocked is whether the phase calls for the vent to be
+// pulsed: the post-fill vent, or the final vent before it reaches Main
+// Vent Pressure (when the vent is held open instead). c.mu must be held.
+func (c *Controller) ventPulsingLocked() bool {
+	return c.phase == PhaseVenting || (c.phase == PhaseDepressurising && !c.depMainVent)
+}
+
+// runVentPulses drives pulse train gen until it ends.
+func (c *Controller) runVentPulses(gen uint64) {
+	for {
+		hold, ok := c.ventPulseStep(gen)
+		if !ok {
+			return
+		}
+		time.Sleep(hold)
 	}
-	onTime := time.Duration(float64(vent.PulsePeriod) * vent.DutyCyclePercent / 100)
-	return elapsed%vent.PulsePeriod < onTime
+}
+
+// ventPulseStep moves pulse train gen on to its next edge - opening the
+// vent if it was closed, closing it if it was open (unless OffTime is 0,
+// which holds it open) - and returns how long to hold that state. ok is
+// false, with VentValve left untouched, once the train has ended. The
+// checks and the relay write happen under one lock, so a Stop or fault
+// (which leave the pulsing phase before closing the vent) can never have
+// the vent re-opened behind them.
+func (c *Controller) ventPulseStep(gen uint64) (hold time.Duration, ok bool) {
+	vent := c.live.Snapshot().Vent
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if gen != c.ventPulseGen || !c.ventPulsingLocked() {
+		return 0, false
+	}
+	open := !c.ventPulseIsOpen || vent.OffTime <= 0
+	c.ventPulseIsOpen = open
+	_ = c.io.SetRelay(VentValve, open)
+	if open {
+		return vent.OnTime, true
+	}
+	return vent.OffTime, true
 }
 
 // tickFinalVent runs the final vent that depressurises the delivery
@@ -1200,7 +1261,8 @@ func ventPulseOpen(vent VentConfig, elapsed time.Duration) bool {
 // it waits for FinalVent.IdlePeriod with no activity on the job screens
 // (RecordActivity restarts the wait; manual mode holds it off), then:
 //
-//  1. opens the 700 bar output and pulses the vent as after a fill;
+//  1. opens the 700 bar output and pulses the vent as after a fill (see
+//     startVentPulsesLocked);
 //  2. also opens the 350 bar output once output pressure is <= 350 bar;
 //  3. holds the vent fully open once output pressure is <= MainVentPressureBar;
 //  4. closes the vent and all three hydrogen valves once output pressure
@@ -1232,6 +1294,7 @@ func (c *Controller) tickFinalVent(now time.Time) {
 		c.depMainVent = false
 		_ = c.io.SetRelay(H2Input, false)
 		_ = c.io.SetRelay(H2Output700, true)
+		c.startVentPulsesLocked()
 		log.Printf("Final vent started at %.1f bar - 700 bar output open, vent pulsing", p)
 		fallthrough
 
@@ -1248,9 +1311,11 @@ func (c *Controller) tickFinalVent(now time.Time) {
 		}
 		if !c.depMainVent && p <= cfg.MainVentPressureBar {
 			c.depMainVent = true
+			c.stopVentPulsesLocked()
 			log.Printf("Final vent: output pressure %.1f bar - main vent, vent held open", p)
 		}
 		if p < cfg.IdlePressureBar {
+			c.stopVentPulsesLocked()
 			_ = c.io.SetRelay(VentValve, false)
 			_ = c.io.SetRelay(H2Input, false)
 			_ = c.io.SetRelay(H2Output700, false)
@@ -1259,35 +1324,34 @@ func (c *Controller) tickFinalVent(now time.Time) {
 			log.Printf("Final vent complete: output pressure %.1f bar - all hydrogen valves closed", p)
 			return
 		}
-		_ = c.io.SetRelay(VentValve, c.depMainVent || ventPulseOpen(snap.Vent, now.Sub(c.depStartedAt)))
+		if c.depMainVent {
+			_ = c.io.SetRelay(VentValve, true)
+		}
 	}
 }
 
-// tickVent drives the 700 bar vent while the job is in PhaseVenting -
-// called once per control-loop tick from Run(). Within each
-// Vent.PulsePeriod the vent is open for the first DutyCyclePercent and
-// closed for the rest; once Vent.Duration has elapsed it's closed and
-// the job completes. Leaving PhaseVenting any other way (Stop, a fault)
-// closes the vent there, and this then does nothing.
+// tickVent ends the post-fill 700 bar vent - called once per
+// control-loop tick from Run(). The pulses themselves are driven by the
+// pulse train started on entering PhaseVenting (see
+// startVentPulsesLocked); once Vent.Duration has elapsed this ends the
+// train, closes the vent and completes the job. Leaving PhaseVenting
+// any other way (Stop, a fault) ends the train and closes the vent
+// there, and this then does nothing.
 func (c *Controller) tickVent(now time.Time) {
 	vent := c.live.Snapshot().Vent
-	// The phase check and the relay write happen under one lock, so a
-	// Stop/fault (which leave PhaseVenting before closing the vent) can
-	// never have the vent re-opened behind them.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.phase != PhaseVenting {
 		return
 	}
-	elapsed := now.Sub(c.ventStartedAt)
-	if elapsed >= vent.Duration {
+	if now.Sub(c.ventStartedAt) >= vent.Duration {
+		c.stopVentPulsesLocked()
 		_ = c.io.SetRelay(VentValve, false)
 		c.phase = PhaseComplete
 		log.Printf("Vent complete")
 		c.armFinalVentLocked(now)
 		return
 	}
-	_ = c.io.SetRelay(VentValve, ventPulseOpen(vent, elapsed))
 }
 
 // tickLeds drives the status LEDs from the delivery state - called once

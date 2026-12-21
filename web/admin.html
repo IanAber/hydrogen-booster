@@ -267,10 +267,10 @@
       <div class="field"><label><span data-i18n="admin_vent_duration_pulsed">700 bar vent pulse duration (after each fill)</span><span class="unit">ms</span></label>
         <input type="number" id="ventDur" min="0" step="100"></div>
       <div class="row2">
-        <div class="field"><label><span data-i18n="admin_vent_period">Vent pulse period</span><span class="unit">ms</span></label>
-          <input type="number" id="ventPeriod" min="1" step="100"></div>
-        <div class="field"><label><span data-i18n="admin_vent_duty">Vent duty cycle</span><span class="unit">%</span></label>
-          <input type="number" id="ventDuty" min="1" max="100" step="1"></div>
+        <div class="field"><label><span data-i18n="admin_vent_on_time">Vent pulse on time</span><span class="unit">ms</span></label>
+          <input type="number" id="ventOn" min="1" step="1"></div>
+        <div class="field"><label><span data-i18n="admin_vent_off_time">Vent pulse off time</span><span class="unit">ms</span></label>
+          <input type="number" id="ventOff" min="0" step="1"></div>
       </div>
       <div class="field"><label><span data-i18n="admin_final_vent_idle">Idle period before final vent</span><span class="unit">s</span></label>
         <input type="number" id="finalVentIdle" min="0" step="10"></div>
@@ -280,8 +280,8 @@
         <div class="field"><label><span data-i18n="admin_idle_pressure">Idle Pressure</span><span class="unit">bar</span></label>
           <input type="number" id="idlePressure" min="0" step="0.5"></div>
       </div>
-      <p class="hint" data-i18n="admin_final_vent_hint">700 bar systems only: once the line has sat idle this long after a fill's vent, with no use of the customer or operator screens, the final vent opens the 700 bar output and pulses the vent (period and duty cycle above). At 350 bar or less the 350 bar output opens too; at the Main Vent Pressure the vent is held fully open; below the Idle Pressure the vent and all three hydrogen valves close.</p>
-      <p class="hint" data-i18n="admin_vent_hint">Only on systems with the 700 bar option: after every completed fill all three hydrogen valves close, then the 700 bar vent is pulsed open for the duty cycle share of each period, for the total duration. 100% holds it open; 0 ms duration skips venting. Pulse edges follow the control loop poll period.</p>
+      <p class="hint" data-i18n="admin_final_vent_hint">700 bar systems only: once the line has sat idle this long after a fill's vent, with no use of the customer or operator screens, the final vent opens the 700 bar output and pulses the vent (on/off times above). At 350 bar or less the 350 bar output opens too; at the Main Vent Pressure the vent is held fully open; below the Idle Pressure the vent and all three hydrogen valves close.</p>
+      <p class="hint" data-i18n="admin_vent_hint">Only on systems with the 700 bar option: after every completed fill all three hydrogen valves close, then the 700 bar vent is pulsed - open for the on time, closed for the off time - repeating for the total duration. 0 ms off time holds it open; 0 ms duration skips venting. Pulses are timed to the millisecond, independently of the control loop.</p>
       <div class="field"><label><span data-i18n="admin_homing_duration">Homing duration (startup)</span><span class="unit">ms</span></label>
         <input type="number" id="homingDur" min="0" step="100"></div>
       <div class="field"><label><span data-i18n="admin_pressure_blank">Pressure blanking after any valve switch</span><span class="unit">ms</span></label>
@@ -1069,8 +1069,8 @@ async function load() {
     setv('tankP', c.tank.nominalPressureBar);
     setv('tankT', c.tank.nominalTempC);
     setv('ventDur', c.vent.durationMs);
-    setv('ventPeriod', c.vent.pulsePeriodMs);
-    setv('ventDuty', c.vent.dutyCyclePercent);
+    setv('ventOn', c.vent.onTimeMs);
+    setv('ventOff', c.vent.offTimeMs);
     setv('finalVentIdle', c.finalVent.idlePeriodSec);
     setv('mainVentPressure', c.finalVent.mainVentPressureBar);
     setv('idlePressure', c.finalVent.idlePressureBar);
@@ -1210,7 +1210,7 @@ async function apply(persist) {
       nominalPressureBar: num('tankP'),
       nominalTempC: num('tankT'),
     },
-    vent: { durationMs: int('ventDur'), pulsePeriodMs: int('ventPeriod'), dutyCyclePercent: num('ventDuty') },
+    vent: { durationMs: int('ventDur'), onTimeMs: int('ventOn'), offTimeMs: int('ventOff') },
     finalVent: { idlePeriodSec: int('finalVentIdle'), mainVentPressureBar: num('mainVentPressure'), idlePressureBar: num('idlePressure') },
     canModule: {
       interface: v('canIface'),
