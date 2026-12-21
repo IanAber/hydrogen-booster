@@ -266,19 +266,36 @@ type TankConfig struct {
 	NominalTempC       float64
 }
 
-// VentConfig times the 700 bar vent (VentValve), pulsed after every
-// completed fill on a system with the 700 bar option (see
-// Controller.tickVent) and during the final vent: for Duration in total
-// it repeats a cycle of open for OnTime then closed for OffTime. 0
-// OffTime holds it open for the whole Duration; 0 Duration skips the
-// post-fill vent. The pulses are timed by their own goroutine (see
-// Controller.runVentPulses), not the control loop, so on/off times are
-// honoured to the millisecond even though they're far shorter than
-// PollPeriod. Both are set in whole milliseconds from the admin screen.
+// VentConfig controls the 700 bar vent (VentValve) run after every
+// completed fill on a system with the 700 bar option, with every
+// hydrogen supply valve shut (see Controller.tickVent). It steps down
+// on output pressure:
+//
+//  1. pulsed - open for OnTime, closed for OffTime, repeating;
+//  2. at or below SlowPressureBar, pulsed slower - SlowOnTime/SlowOffTime;
+//  3. at or below OpenPressureBar, held fully open;
+//  4. at or below EndPressureBar, closed - the fill is complete.
+//
+// If the pressure hasn't fallen to EndPressureBar within MaxTime (a
+// sensor that never reads quite zero, a blocked vent) the vent closes
+// anyway and the fill completes, with an error logged - so the skid
+// isn't left venting with new fills refused.
+//
+// A 0 off time holds the vent open for that stage. The final vent's
+// pulses (see Controller.tickFinalVent) use OnTime/OffTime too. Pulses
+// are timed by their own goroutine (see Controller.runVentPulses), not
+// the control loop, so on/off times are honoured to the millisecond even
+// though they're far shorter than PollPeriod; all four are set in whole
+// milliseconds from the admin screen.
 type VentConfig struct {
-	Duration time.Duration // total time the vent is pulsed for after a fill
-	OnTime   time.Duration // > 0: how long the vent is held open each pulse
-	OffTime  time.Duration // >= 0: how long it's then closed before the next
+	OnTime          time.Duration // > 0: how long the vent is open each pulse
+	OffTime         time.Duration // >= 0: how long it's then closed before the next
+	SlowPressureBar float64       // at or below this output pressure, pulse with SlowOnTime/SlowOffTime
+	SlowOnTime      time.Duration // > 0
+	SlowOffTime     time.Duration // >= 0
+	OpenPressureBar float64       // at or below this output pressure, hold the vent open
+	EndPressureBar  float64       // at or below this output pressure, close the vent - the fill is complete
+	MaxTime         time.Duration // > 0: the vent closes after this long even if EndPressureBar isn't reached
 }
 
 // FinalVentConfig controls the final vent that depressurises the
@@ -457,8 +474,13 @@ func DefaultConfig() Config {
 			},
 			SensorMaxAge: 2 * time.Second,
 		},
-		Tank:       TankConfig{VolumeLitres: 300, NominalPressureBar: 200, NominalTempC: 15},
-		Vent:       VentConfig{Duration: 5 * time.Second, OnTime: 15 * time.Millisecond, OffTime: 300 * time.Millisecond},
+		Tank: TankConfig{VolumeLitres: 300, NominalPressureBar: 200, NominalTempC: 15},
+		Vent: VentConfig{
+			OnTime: 15 * time.Millisecond, OffTime: 300 * time.Millisecond,
+			SlowPressureBar: 200, SlowOnTime: 60 * time.Millisecond, SlowOffTime: 150 * time.Millisecond,
+			OpenPressureBar: 100, EndPressureBar: 0,
+			MaxTime: 2 * time.Minute,
+		},
 		FinalVent:  FinalVentConfig{IdlePeriod: 2 * time.Minute, MainVentPressureBar: 50, IdlePressureBar: 5},
 		VentFan:    VentFanConfig{OffDelay: 10 * time.Second},
 		CoolingFan: CoolingFanConfig{SetpointC: 50},

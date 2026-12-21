@@ -17,7 +17,6 @@ type finalVentRig struct {
 
 func newFinalVentRig(t *testing.T) *finalVentRig {
 	cfg := DefaultConfig()
-	cfg.Vent = VentConfig{Duration: time.Second, OnTime: 15 * time.Millisecond, OffTime: 300 * time.Millisecond}
 	cfg.FinalVent = FinalVentConfig{IdlePeriod: time.Minute, MainVentPressureBar: 50, IdlePressureBar: 5}
 	io := NewSimulatedIO()
 	io.Close() // stop the background physics - pressure is set by hand below
@@ -53,13 +52,16 @@ func (r *finalVentRig) completeFill() time.Time {
 	if got := r.c.Status().Phase; got != PhaseVenting {
 		r.t.Fatalf("phase = %v, want venting", got)
 	}
-	r.c.tickVent(r.c.ventStartedAt.Add(time.Second))
+	r.setPressure(0)
+	r.c.tickVent(time.Now())
 	if got := r.c.Status().Phase; got != PhaseComplete {
 		r.t.Fatalf("phase = %v, want complete after the pulsed vent", got)
 	}
 	if !r.c.finalVentArmed {
 		r.t.Fatal("final vent should be armed after the post-fill vent")
 	}
+	// Give the final vent something to depressurise.
+	r.setPressure(650)
 	return r.c.lastActivity
 }
 

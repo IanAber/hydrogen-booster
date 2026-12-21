@@ -47,12 +47,27 @@ no hardware attached.
   chosen output solenoid (`H2Output350` or `H2Output700`). Both stages run
   until *either* target is reached, then stop and all three hydrogen
   solenoids close (as they also do on an operator stop or fault). On a
-  system with the 700 bar option the 700 bar vent (`VentValve`) is then
-  pulsed - open for a configurable on time (default 15 ms), closed for a
-  configurable off time (default 300 ms), both in milliseconds - for a
-  configurable total duration, after every completed fill. The pulses
-  are timed by their own goroutine, not the 100 ms control loop, so
-  on times far shorter than the poll period are honoured.
+  system with the 700 bar option the 700 bar vent (`VentValve`) then
+  runs after every completed fill, with every supply valve still shut,
+  stepping down on output pressure (`Controller.tickVent`):
+  1. pulsed 15 ms open / 300 ms closed;
+  2. at or below the **intermediate pressure** (200 bar), pulsed
+     60 ms open / 150 ms closed;
+  3. at or below the **third stage pressure** (100 bar), held open;
+  4. at or below the **final pressure** (0 bar), closed - the fill is
+     complete.
+
+  If the final pressure isn't reached within the **maximum vent time**
+  (2 minutes) the vent closes anyway and the fill completes, with an
+  error logged, so a sensor that never reads quite zero can't leave the
+  skid venting with new fills refused.
+
+  Every pressure, pulse time (in ms) and the maximum time (in seconds)
+  is set on the admin screen; the
+  figures above are the defaults. Each step latches, so a reading
+  bouncing back over a threshold doesn't undo it. The pulses are timed
+  by their own goroutine, not the 100 ms control loop, so on times far
+  shorter than the poll period are honoured.
 
 - **Final vent** (`Controller.tickFinalVent`, 700 bar systems only): after
   a fill's pulsed vent an idle period starts (admin screen, seconds); any
@@ -166,7 +181,7 @@ operator or engineer adjust, on the fly, with no restart:
   temperature, sensor max age, max synchronisation stroke lead
 - **Tank** bank volume/nominal pressure/temperature (used for the mass
   estimate)
-- **Vent pulse duration, on time and off time** (ms) for the 700 bar completion sequence and final vent
+- **Vent pressures and pulse on/off times** (ms) for the 700 bar post-fill vent, and the final vent's pulse
 - The control-loop **poll period**
 
 Backed by `GET`/`POST /api/config` (`liveconfig.go`, `configfile.go`,

@@ -145,9 +145,12 @@ type Controller struct {
 	// the relief valve - see ManualJog's doc comment.
 	manualReverse [2]manualReverseState
 
-	// ventStartedAt is when the current PhaseVenting began - tickVent
-	// times the pulsed vent from it.
+	// ventStartedAt is when the current PhaseVenting began (for its
+	// log). ventStage is how far the post-fill vent has stepped down -
+	// see tickVent; it latches, so a reading bouncing back over a
+	// threshold doesn't undo a step.
 	ventStartedAt time.Time
+	ventStage     ventStage
 
 	// Vent pulse train state (see startVentPulsesLocked). ventPulseGen
 	// identifies the current train - bumping it ends any running one.
@@ -1170,16 +1173,13 @@ func (c *Controller) superviseJob() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
-	case snap.Nozzles.Has700Bar && snap.Vent.Duration > 0:
+	case snap.Nozzles.Has700Bar:
 		c.phase = PhaseVenting
 		c.ventStartedAt = now
+		c.ventStage = ventFastPulse
 		c.startVentPulsesLocked()
-		log.Printf("Target reached (%.1f bar, %.3f kg) - pulsing 700 bar vent for %s (%s open, %s closed)",
-			outP, mass, snap.Vent.Duration, snap.Vent.OnTime, snap.Vent.OffTime)
-	case snap.Nozzles.Has700Bar:
-		c.phase = PhaseComplete
-		log.Printf("Target reached (%.1f bar, %.3f kg) - hydrogen valves closed", outP, mass)
-		c.armFinalVentLocked(now)
+		log.Printf("Target reached (%.1f bar, %.3f kg) - hydrogen valves closed, pulsing 700 bar vent (%s open, %s closed)",
+			outP, mass, snap.Vent.OnTime, snap.Vent.OffTime)
 	default:
 		c.phase = PhaseComplete
 		log.Printf("Target reached (%.1f bar, %.3f kg) - hydrogen valves closed", outP, mass)
@@ -1217,7 +1217,17 @@ func (c *Controller) stopVentPulsesLocked() {
 // pulsed: the post-fill vent, or the final vent before it reaches Main
 // Vent Pressure (when the vent is held open instead). c.mu must be held.
 func (c *Controller) ventPulsingLocked() bool {
-	return c.phase == PhaseVenting || (c.phase == PhaseDepressurising && !c.depMainVent)
+	return (c.phase == PhaseVenting && c.ventStage != ventHeldOpen) || (c.phase == PhaseDepressurising && !c.depMainVent)
+}
+
+// ventPulseTimesLocked is the on/off times for the current pulse: the
+// post-fill vent's slow pulse once it has stepped down to it, otherwise
+// the normal pulse (which the final vent always uses). c.mu must be held.
+func (c *Controller) ventPulseTimesLocked(vent VentConfig) (on, off time.Duration) {
+	if c.phase == PhaseVenting && c.ventStage == ventSlowPulse {
+		return vent.SlowOnTime, vent.SlowOffTime
+	}
+	return vent.OnTime, vent.OffTime
 }
 
 // runVentPulses drives pulse train gen until it ends.
@@ -1245,13 +1255,14 @@ func (c *Controller) ventPulseStep(gen uint64) (hold time.Duration, ok bool) {
 	if gen != c.ventPulseGen || !c.ventPulsingLocked() {
 		return 0, false
 	}
-	open := !c.ventPulseIsOpen || vent.OffTime <= 0
+	on, off := c.ventPulseTimesLocked(vent)
+	open := !c.ventPulseIsOpen || off <= 0
 	c.ventPulseIsOpen = open
 	_ = c.io.SetRelay(VentValve, open)
 	if open {
-		return vent.OnTime, true
+		return on, true
 	}
-	return vent.OffTime, true
+	return off, true
 }
 
 // tickFinalVent runs the final vent that depressurises the delivery
@@ -1330,13 +1341,36 @@ func (c *Controller) tickFinalVent(now time.Time) {
 	}
 }
 
-// tickVent ends the post-fill 700 bar vent - called once per
-// control-loop tick from Run(). The pulses themselves are driven by the
-// pulse train started on entering PhaseVenting (see
-// startVentPulsesLocked); once Vent.Duration has elapsed this ends the
-// train, closes the vent and completes the job. Leaving PhaseVenting
-// any other way (Stop, a fault) ends the train and closes the vent
-// there, and this then does nothing.
+// ventStage is how far the post-fill vent has stepped down (see tickVent).
+type ventStage int
+
+const (
+	ventFastPulse ventStage = iota // Vent.OnTime/OffTime
+	ventSlowPulse                  // Vent.SlowOnTime/SlowOffTime
+	ventHeldOpen                   // vent held fully open
+)
+
+// tickVent steps the post-fill 700 bar vent down on output pressure -
+// called once per control-loop tick from Run(), after superviseJob has
+// refreshed the filtered output pressure. Every hydrogen supply valve
+// is shut throughout. The pulses themselves are driven by the pulse
+// train started on entering PhaseVenting (see startVentPulsesLocked):
+//
+//  1. pulsed with Vent.OnTime/OffTime;
+//  2. at or below Vent.SlowPressureBar, with SlowOnTime/SlowOffTime
+//     (the running train picks the new times up at its next edge);
+//  3. at or below Vent.OpenPressureBar, the train ends and the vent is
+//     held open;
+//  4. at or below Vent.EndPressureBar, the vent closes, the job
+//     completes and the final vent is armed.
+//
+// If Vent.MaxTime passes first, the vent closes and the job completes
+// just the same, with an error logged (see VentConfig).
+//
+// Each step latches. While the output pressure can't be read the vent
+// carries on as it is - superviseSafety faults on the unreadable sensor,
+// which closes it. Leaving PhaseVenting any other way (Stop, a fault)
+// ends the train and closes the vent there, and this then does nothing.
 func (c *Controller) tickVent(now time.Time) {
 	vent := c.live.Snapshot().Vent
 	c.mu.Lock()
@@ -1344,13 +1378,41 @@ func (c *Controller) tickVent(now time.Time) {
 	if c.phase != PhaseVenting {
 		return
 	}
-	if now.Sub(c.ventStartedAt) >= vent.Duration {
+	p, perr := c.filteredOutputPressureBar, c.filteredOutputPressureErr
+	if elapsed := now.Sub(c.ventStartedAt); elapsed >= vent.MaxTime {
 		c.stopVentPulsesLocked()
 		_ = c.io.SetRelay(VentValve, false)
 		c.phase = PhaseComplete
-		log.Printf("Vent complete")
+		if perr != nil {
+			logErrorf("Vent stopped after its maximum time of %s - output pressure unreadable: %v", vent.MaxTime, perr)
+		} else {
+			logErrorf("Vent stopped after its maximum time of %s - output pressure still %.1f bar, above the final pressure of %.1f bar", vent.MaxTime, p, vent.EndPressureBar)
+		}
 		c.armFinalVentLocked(now)
 		return
+	}
+	if perr != nil {
+		return
+	}
+	if c.ventStage < ventSlowPulse && p <= vent.SlowPressureBar {
+		c.ventStage = ventSlowPulse
+		log.Printf("Vent: output pressure %.1f bar - slow pulse (%s open, %s closed)", p, vent.SlowOnTime, vent.SlowOffTime)
+	}
+	if c.ventStage < ventHeldOpen && p <= vent.OpenPressureBar {
+		c.ventStage = ventHeldOpen
+		c.stopVentPulsesLocked()
+		log.Printf("Vent: output pressure %.1f bar - vent held open", p)
+	}
+	if p <= vent.EndPressureBar {
+		c.stopVentPulsesLocked()
+		_ = c.io.SetRelay(VentValve, false)
+		c.phase = PhaseComplete
+		log.Printf("Vent complete: output pressure %.1f bar after %s - vent closed", p, now.Sub(c.ventStartedAt).Round(time.Millisecond))
+		c.armFinalVentLocked(now)
+		return
+	}
+	if c.ventStage == ventHeldOpen {
+		_ = c.io.SetRelay(VentValve, true)
 	}
 }
 

@@ -79,15 +79,63 @@ type TankConfigDTO struct {
 	NominalTempC       float64 `json:"nominalTempC"`
 }
 
-// VentConfigDTO's pulse fields are pointers so a config file saved
-// before they existed keeps the default on/off times rather than
-// failing validation on a missing (zero) on time. (The old
-// pulsePeriodMs/dutyCyclePercent fields are ignored when loaded, so such
-// a file also picks up the defaults.)
+// VentConfigDTO's fields are pointers so a config file saved before
+// they existed keeps the defaults rather than failing validation on
+// missing (zero) values. (Older fields - durationMs, pulsePeriodMs,
+// dutyCyclePercent - are ignored when loaded.)
 type VentConfigDTO struct {
-	DurationMs int  `json:"durationMs"`
-	OnTimeMs   *int `json:"onTimeMs,omitempty"`
-	OffTimeMs  *int `json:"offTimeMs,omitempty"`
+	OnTimeMs        *int     `json:"onTimeMs,omitempty"`
+	OffTimeMs       *int     `json:"offTimeMs,omitempty"`
+	SlowPressureBar *float64 `json:"slowPressureBar,omitempty"`
+	SlowOnTimeMs    *int     `json:"slowOnTimeMs,omitempty"`
+	SlowOffTimeMs   *int     `json:"slowOffTimeMs,omitempty"`
+	OpenPressureBar *float64 `json:"openPressureBar,omitempty"`
+	EndPressureBar  *float64 `json:"endPressureBar,omitempty"`
+	MaxTimeSec      *int     `json:"maxTimeSec,omitempty"`
+}
+
+// ventFromDTO validates and merges the post-fill vent's DTO onto base.
+func ventFromDTO(base VentConfig, dto VentConfigDTO) (VentConfig, error) {
+	out := base
+	ms := func(dst *time.Duration, v *int) {
+		if v != nil {
+			*dst = time.Duration(*v) * time.Millisecond
+		}
+	}
+	bar := func(dst *float64, v *float64) {
+		if v != nil {
+			*dst = *v
+		}
+	}
+	ms(&out.OnTime, dto.OnTimeMs)
+	ms(&out.OffTime, dto.OffTimeMs)
+	ms(&out.SlowOnTime, dto.SlowOnTimeMs)
+	ms(&out.SlowOffTime, dto.SlowOffTimeMs)
+	bar(&out.SlowPressureBar, dto.SlowPressureBar)
+	bar(&out.OpenPressureBar, dto.OpenPressureBar)
+	bar(&out.EndPressureBar, dto.EndPressureBar)
+	if dto.MaxTimeSec != nil {
+		out.MaxTime = time.Duration(*dto.MaxTimeSec) * time.Second
+	}
+	switch {
+	case out.OnTime <= 0:
+		return base, fmt.Errorf("vent pulse on time must be greater than zero")
+	case out.OffTime < 0:
+		return base, fmt.Errorf("vent pulse off time cannot be negative")
+	case out.SlowOnTime <= 0:
+		return base, fmt.Errorf("vent slow pulse on time must be greater than zero")
+	case out.SlowOffTime < 0:
+		return base, fmt.Errorf("vent slow pulse off time cannot be negative")
+	case out.EndPressureBar < 0:
+		return base, fmt.Errorf("vent final pressure cannot be negative")
+	case out.OpenPressureBar <= out.EndPressureBar:
+		return base, fmt.Errorf("vent third stage pressure must be above the final pressure")
+	case out.SlowPressureBar <= out.OpenPressureBar:
+		return base, fmt.Errorf("vent intermediate pressure must be above the third stage pressure")
+	case out.MaxTime <= 0:
+		return base, fmt.Errorf("vent maximum time must be greater than zero")
+	}
+	return out, nil
 }
 
 // FinalVentConfigDTO is a pointer in ConfigDTO so a config file saved
@@ -542,14 +590,9 @@ func FromDTO(base Config, dto ConfigDTO) (Config, error) {
 	if dto.Tank.VolumeLitres <= 0 {
 		return base, fmt.Errorf("tank volume must be greater than zero")
 	}
-	if dto.Vent.DurationMs < 0 {
-		return base, fmt.Errorf("vent duration cannot be negative")
-	}
-	if on := dto.Vent.OnTimeMs; on != nil && *on <= 0 {
-		return base, fmt.Errorf("vent pulse on time must be greater than zero")
-	}
-	if off := dto.Vent.OffTimeMs; off != nil && *off < 0 {
-		return base, fmt.Errorf("vent pulse off time cannot be negative")
+	ventCfg, err := ventFromDTO(base.Vent, dto.Vent)
+	if err != nil {
+		return base, err
 	}
 	if fv := dto.FinalVent; fv != nil {
 		if fv.IdlePeriodSec < 0 {
@@ -604,13 +647,7 @@ func FromDTO(base Config, dto ConfigDTO) (Config, error) {
 	out.Tank.VolumeLitres = dto.Tank.VolumeLitres
 	out.Tank.NominalPressureBar = dto.Tank.NominalPressureBar
 	out.Tank.NominalTempC = dto.Tank.NominalTempC
-	out.Vent.Duration = time.Duration(dto.Vent.DurationMs) * time.Millisecond
-	if on := dto.Vent.OnTimeMs; on != nil {
-		out.Vent.OnTime = time.Duration(*on) * time.Millisecond
-	}
-	if off := dto.Vent.OffTimeMs; off != nil {
-		out.Vent.OffTime = time.Duration(*off) * time.Millisecond
-	}
+	out.Vent = ventCfg
 	if fv := dto.FinalVent; fv != nil {
 		out.FinalVent = FinalVentConfig{
 			IdlePeriod:          time.Duration(fv.IdlePeriodSec) * time.Second,
@@ -835,9 +872,14 @@ func tempModuleFromDTO(base TempModuleConfig, dto TempModuleConfigDTO) (TempModu
 }
 
 func ventToDTO(v VentConfig) VentConfigDTO {
-	on := int(v.OnTime / time.Millisecond)
-	off := int(v.OffTime / time.Millisecond)
-	return VentConfigDTO{DurationMs: int(v.Duration / time.Millisecond), OnTimeMs: &on, OffTimeMs: &off}
+	ms := func(d time.Duration) *int { n := int(d / time.Millisecond); return &n }
+	bar := func(f float64) *float64 { return &f }
+	return VentConfigDTO{
+		OnTimeMs: ms(v.OnTime), OffTimeMs: ms(v.OffTime),
+		SlowPressureBar: bar(v.SlowPressureBar), SlowOnTimeMs: ms(v.SlowOnTime), SlowOffTimeMs: ms(v.SlowOffTime),
+		OpenPressureBar: bar(v.OpenPressureBar), EndPressureBar: bar(v.EndPressureBar),
+		MaxTimeSec: func() *int { n := int(v.MaxTime / time.Second); return &n }(),
+	}
 }
 
 // relayModuleFromDTO validates and merges the MCP23017 relay module's

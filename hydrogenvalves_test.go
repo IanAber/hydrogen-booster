@@ -105,59 +105,102 @@ func completeFill(t *testing.T, c *Controller, io *SimulatedIO, nozzle NozzleSiz
 	c.superviseJob()
 }
 
-func TestCompletionClosesValvesAndPulsesVent(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Vent = VentConfig{Duration: 3 * time.Second, OnTime: 15 * time.Millisecond, OffTime: 300 * time.Millisecond}
-	live := NewLiveConfig(cfg)
-	io := NewSimulatedIO()
-	defer io.Close()
-	c := NewController(live, io)
-	stepVentPulsesByHand(c)
-
+func TestVentStepsDownOnOutputPressure(t *testing.T) {
+	r := newFinalVentRig(t)
+	c := r.c
+	r.setPressure(0)
 	// A 350 bar fill still vents on a system with the 700 bar option.
-	completeFill(t, c, io, Nozzle350)
-	if got := c.Status().Phase; got != PhaseVenting {
-		t.Fatalf("phase = %v, want venting", got)
+	if err := c.Start(JobRequest{TargetPressureBar: 300, TargetMassKg: 999, Nozzle: Nozzle350}); err != nil {
+		t.Fatal(err)
 	}
-	for _, r := range []RelayOutput{H2Input, H2Output350, H2Output700} {
-		if relayOn(t, io, r) {
-			t.Errorf("%v still open after completion", r)
+	r.setPressure(320)
+	c.superviseJob()
+	r.expect("target reached", PhaseVenting, false, false, false, false)
+
+	pulses := func(stage string, on, off time.Duration) {
+		t.Helper()
+		gen := c.ventPulseGen
+		for i, want := range []struct {
+			open bool
+			hold time.Duration
+		}{{true, on}, {false, off}, {true, on}} {
+			hold, ok := c.ventPulseStep(gen)
+			if !ok {
+				t.Fatalf("%s: pulse train ended at step %d", stage, i)
+			}
+			if got := relayOn(t, r.io, VentValve); got != want.open || hold != want.hold {
+				t.Errorf("%s step %d: vent = %v for %v, want %v for %v", stage, i, got, hold, want.open, want.hold)
+			}
 		}
+		c.ventPulseStep(gen) // leave it closed
+	}
+	tick := func(bar float64) {
+		r.setPressure(bar)
+		c.tickVent(time.Now())
 	}
 
+	pulses("fast", 15*time.Millisecond, 300*time.Millisecond)
+	tick(201)
+	pulses("above intermediate", 15*time.Millisecond, 300*time.Millisecond)
+	tick(200)
+	pulses("intermediate", 60*time.Millisecond, 150*time.Millisecond)
+	tick(210) // a bounce back over doesn't undo the step
+	pulses("bounce", 60*time.Millisecond, 150*time.Millisecond)
+
+	tick(100)
+	r.expect("third stage - held open", PhaseVenting, true, false, false, false)
+	if _, ok := c.ventPulseStep(c.ventPulseGen); ok {
+		t.Error("pulsing should stop once the vent is held open")
+	}
+	tick(120)
+	r.expect("bounce while held open", PhaseVenting, true, false, false, false)
+	tick(0.5)
+	r.expect("above final pressure", PhaseVenting, true, false, false, false)
+
+	tick(0)
+	r.expect("final pressure", PhaseComplete, false, false, false, false)
+	if !c.finalVentArmed {
+		t.Error("final vent should be armed once the vent completes")
+	}
+}
+
+// A vent whose pressure never reaches the final pressure still ends at
+// its maximum time, so new fills aren't refused indefinitely.
+func TestVentEndsAtMaximumTime(t *testing.T) {
+	r := newFinalVentRig(t)
+	c := r.c
+	r.setPressure(0)
+	if err := c.Start(JobRequest{TargetPressureBar: 300, TargetMassKg: 999, Nozzle: Nozzle700}); err != nil {
+		t.Fatal(err)
+	}
+	r.setPressure(320)
+	c.superviseJob()
+	r.setPressure(0.4) // held open, but a sensor offset keeps it above 0
 	start := c.ventStartedAt
-	gen := c.ventPulseGen
-	for i, want := range []struct {
-		open bool
-		hold time.Duration
-	}{
-		{true, 15 * time.Millisecond},
-		{false, 300 * time.Millisecond},
-		{true, 15 * time.Millisecond},
-		{false, 300 * time.Millisecond},
-	} {
-		hold, ok := c.ventPulseStep(gen)
-		if !ok {
-			t.Fatalf("pulse train ended at step %d", i)
-		}
-		if got := relayOn(t, io, VentValve); got != want.open || hold != want.hold {
-			t.Errorf("step %d: vent = %v for %v, want %v for %v", i, got, hold, want.open, want.hold)
-		}
+	maxTime := c.live.Snapshot().Vent.MaxTime
+	c.tickVent(start.Add(maxTime - time.Millisecond))
+	r.expect("just before the maximum time", PhaseVenting, true, false, false, false)
+	c.tickVent(start.Add(maxTime))
+	r.expect("maximum time", PhaseComplete, false, false, false, false)
+	if !c.finalVentArmed {
+		t.Error("final vent should be armed after the vent times out")
 	}
-	c.tickVent(start.Add(3*time.Second - time.Millisecond))
-	if got := c.Status().Phase; got != PhaseVenting {
-		t.Fatalf("phase = %v, want still venting just before the duration", got)
+	if err := c.Start(JobRequest{TargetPressureBar: 300, TargetMassKg: 999, Nozzle: Nozzle700}); err != nil {
+		t.Errorf("a new fill should be allowed after the vent times out: %v", err)
 	}
-	c.tickVent(start.Add(3 * time.Second))
-	if _, ok := c.ventPulseStep(gen); ok {
-		t.Error("pulse train should end with the vent duration")
+}
+
+// A fill that ends at a pressure already in a later stage skips straight to it.
+func TestVentStartsInLaterStageAtLowPressure(t *testing.T) {
+	r := newFinalVentRig(t)
+	r.setPressure(0)
+	if err := r.c.Start(JobRequest{TargetPressureBar: 80, TargetMassKg: 999, Nozzle: Nozzle700}); err != nil {
+		t.Fatal(err)
 	}
-	if relayOn(t, io, VentValve) {
-		t.Error("vent should be closed once the duration has elapsed")
-	}
-	if got := c.Status().Phase; got != PhaseComplete {
-		t.Errorf("phase = %v, want complete", got)
-	}
+	r.setPressure(80)
+	r.c.superviseJob()
+	r.c.tickVent(time.Now())
+	r.expect("held open from the start", PhaseVenting, true, false, false, false)
 }
 
 func TestNoVentOn350OnlySystem(t *testing.T) {
@@ -199,37 +242,46 @@ func TestStopDuringVentLeavesVentClosed(t *testing.T) {
 
 func TestVentDTOValidation(t *testing.T) {
 	base := DefaultConfig()
+	ip := func(n int) *int { return &n }
+	fp := func(f float64) *float64 { return &f }
 	for _, tc := range []struct {
-		on, off int
-		ok      bool
+		name string
+		dto  VentConfigDTO
+		ok   bool
 	}{
-		{15, 300, true},
-		{1, 0, true},
-		{0, 300, false},
-		{-1, 300, false},
-		{15, -1, false},
+		{"defaults", VentConfigDTO{}, true},
+		{"custom", VentConfigDTO{OnTimeMs: ip(20), OffTimeMs: ip(0), SlowPressureBar: fp(250), SlowOnTimeMs: ip(1), SlowOffTimeMs: ip(0), OpenPressureBar: fp(50), EndPressureBar: fp(2)}, true},
+		{"zero on time", VentConfigDTO{OnTimeMs: ip(0)}, false},
+		{"negative off time", VentConfigDTO{OffTimeMs: ip(-1)}, false},
+		{"zero slow on time", VentConfigDTO{SlowOnTimeMs: ip(0)}, false},
+		{"negative slow off time", VentConfigDTO{SlowOffTimeMs: ip(-1)}, false},
+		{"negative final pressure", VentConfigDTO{EndPressureBar: fp(-1)}, false},
+		{"third stage at final", VentConfigDTO{OpenPressureBar: fp(0)}, false},
+		{"intermediate at third stage", VentConfigDTO{SlowPressureBar: fp(100)}, false},
+		{"zero max time", VentConfigDTO{MaxTimeSec: ip(0)}, false},
+		{"custom max time", VentConfigDTO{MaxTimeSec: ip(30)}, true},
 	} {
 		dto := ToDTO(base)
-		dto.Vent.OnTimeMs = &tc.on
-		dto.Vent.OffTimeMs = &tc.off
-		got, err := FromDTO(base, dto)
-		if (err == nil) != tc.ok {
-			t.Errorf("on %d off %d: err = %v, want ok=%v", tc.on, tc.off, err, tc.ok)
-		}
-		if err == nil && (got.Vent.OnTime != time.Duration(tc.on)*time.Millisecond || got.Vent.OffTime != time.Duration(tc.off)*time.Millisecond) {
-			t.Errorf("on %d off %d: got %+v", tc.on, tc.off, got.Vent)
+		dto.Vent = tc.dto
+		if _, err := FromDTO(base, dto); (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v, want ok=%v", tc.name, err, tc.ok)
 		}
 	}
 }
 
 func TestDefaultVentPulseTimes(t *testing.T) {
 	v := DefaultConfig().Vent
-	if v.OnTime != 15*time.Millisecond || v.OffTime != 300*time.Millisecond {
-		t.Errorf("default vent pulse = %v on / %v off, want 15ms / 300ms", v.OnTime, v.OffTime)
+	want := VentConfig{
+		OnTime: 15 * time.Millisecond, OffTime: 300 * time.Millisecond,
+		SlowPressureBar: 200, SlowOnTime: 60 * time.Millisecond, SlowOffTime: 150 * time.Millisecond,
+		OpenPressureBar: 100, EndPressureBar: 0,
+		MaxTime: 2 * time.Minute,
 	}
-	dto := ventToDTO(v)
-	if *dto.OnTimeMs != 15 || *dto.OffTimeMs != 300 {
-		t.Errorf("DTO = %d/%d ms, want 15/300", *dto.OnTimeMs, *dto.OffTimeMs)
+	if v != want {
+		t.Errorf("default vent = %+v, want %+v", v, want)
+	}
+	if got, err := ventFromDTO(VentConfig{}, ventToDTO(v)); err != nil || got != v {
+		t.Errorf("DTO round trip = %+v, %v", got, err)
 	}
 }
 
@@ -260,7 +312,7 @@ func (v *ventEdgeIO) SetRelay(r RelayOutput, on bool) error {
 // it's far shorter than the control loop's poll period.
 func TestVentPulseTrainRealTiming(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Vent = VentConfig{Duration: time.Hour, OnTime: 15 * time.Millisecond, OffTime: 40 * time.Millisecond}
+	cfg.Vent.OnTime, cfg.Vent.OffTime = 15*time.Millisecond, 40*time.Millisecond
 	sim := NewSimulatedIO()
 	defer sim.Close()
 	io := &ventEdgeIO{IO: sim}
@@ -302,7 +354,7 @@ func TestLegacyConfigGainsHydrogenRelaysAndVentPulse(t *testing.T) {
 	base := DefaultConfig()
 	dto := ToDTO(base)
 	dto.RelayModule.Channels = dto.RelayModule.Channels[:9]
-	dto.Vent = VentConfigDTO{DurationMs: 4000}
+	dto.Vent = VentConfigDTO{}
 	raw, err := json.Marshal(dto)
 	if err != nil {
 		t.Fatal(err)
@@ -322,8 +374,8 @@ func TestLegacyConfigGainsHydrogenRelaysAndVentPulse(t *testing.T) {
 			t.Errorf("channel %d = %+v, want enabled %v", i, ch, r)
 		}
 	}
-	if got.Vent.Duration != 4*time.Second || got.Vent.OnTime != base.Vent.OnTime || got.Vent.OffTime != base.Vent.OffTime {
-		t.Errorf("vent = %+v, want 4s with default pulse settings", got.Vent)
+	if got.Vent != base.Vent {
+		t.Errorf("vent = %+v, want the defaults", got.Vent)
 	}
 }
 
