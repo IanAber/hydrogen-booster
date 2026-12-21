@@ -266,17 +266,17 @@
       </div>
       <div class="row2">
         <div class="field"><label><span data-i18n="admin_vent_on_time">Vent pulse on time</span><span class="unit">ms</span></label>
-          <input type="number" id="ventOn" min="1" step="1"></div>
+          <input type="number" id="ventOn" min="25" step="5"></div>
         <div class="field"><label><span data-i18n="admin_vent_off_time">Vent pulse off time</span><span class="unit">ms</span></label>
-          <input type="number" id="ventOff" min="0" step="1"></div>
+          <input type="number" id="ventOff" min="0" step="5"></div>
       </div>
       <div class="field"><label><span data-i18n="admin_vent_slow_pressure">Vent intermediate pressure (slow pulse)</span><span class="unit">bar</span></label>
         <input type="number" id="ventSlowPressure" min="0" step="1"></div>
       <div class="row2">
         <div class="field"><label><span data-i18n="admin_vent_slow_on_time">Vent slow pulse on time</span><span class="unit">ms</span></label>
-          <input type="number" id="ventSlowOn" min="1" step="1"></div>
+          <input type="number" id="ventSlowOn" min="25" step="5"></div>
         <div class="field"><label><span data-i18n="admin_vent_slow_off_time">Vent slow pulse off time</span><span class="unit">ms</span></label>
-          <input type="number" id="ventSlowOff" min="0" step="1"></div>
+          <input type="number" id="ventSlowOff" min="0" step="5"></div>
       </div>
       <div class="row2">
         <div class="field"><label><span data-i18n="admin_vent_open_pressure">Vent third stage pressure (held open)</span><span class="unit">bar</span></label>
@@ -288,14 +288,16 @@
         <input type="number" id="ventMaxTime" min="1" step="10"></div>
       <div class="field"><label><span data-i18n="admin_final_vent_idle">Idle period before final vent</span><span class="unit">s</span></label>
         <input type="number" id="finalVentIdle" min="0" step="10"></div>
+      <div class="field"><label><span data-i18n="admin_final_vent_repressurise">Final vent repressurise time</span><span class="unit">ms</span></label>
+        <input type="number" id="finalVentRepressurise" min="0" step="100"></div>
       <div class="row2">
         <div class="field"><label><span data-i18n="admin_main_vent_pressure">Main Vent Pressure</span><span class="unit">bar</span></label>
           <input type="number" id="mainVentPressure" min="0" step="1"></div>
         <div class="field"><label><span data-i18n="admin_idle_pressure">Idle Pressure</span><span class="unit">bar</span></label>
           <input type="number" id="idlePressure" min="0" step="0.5"></div>
       </div>
-      <p class="hint" data-i18n="admin_final_vent_hint">700 bar systems only: once the line has sat idle this long after a fill's vent, with no use of the customer or operator screens, the final vent opens the 700 bar output and pulses the vent (first-stage on/off times above). At 350 bar or less the 350 bar output opens too; at the Main Vent Pressure the vent is held fully open; below the Idle Pressure the vent and all three hydrogen valves close.</p>
-      <p class="hint" data-i18n="admin_vent_hint">Only on systems with the 700 bar option: after every completed fill all three hydrogen valves close, then the 700 bar vent is pulsed - open for the on time, closed for the off time. At or below the intermediate pressure it pulses with the slow on/off times; at or below the third stage pressure it is held open; at or below the final pressure it closes and the fill is complete. A 0 ms off time holds the vent open for that stage. Pulses are timed to the millisecond, independently of the control loop. If the final pressure isn't reached within the maximum time, the vent closes anyway and the fill completes, with an error logged.</p>
+      <p class="hint" data-i18n="admin_final_vent_hint">700 bar systems only: once the line has sat idle this long after a fill's vent, with no use of the customer or operator screens, the final vent always runs, whatever the line pressure. It opens the 700 bar output with the vent closed, repressurising the line from the last cylinder for the repressurise time, then pulses the vent (first-stage on/off times above). At 350 bar or less the 350 bar output opens too; at the Main Vent Pressure the vent is held fully open; below the Idle Pressure the vent and all three hydrogen valves close.</p>
+      <p class="hint" data-i18n="admin_vent_hint">Only on systems with the 700 bar option: after every completed fill all three hydrogen valves close, then the 700 bar vent is pulsed - open for the on time, closed for the off time. At or below the intermediate pressure it pulses with the slow on/off times; at or below the third stage pressure it is held open; at or below the final pressure it closes and the fill is complete. A 0 ms off time holds the vent open for that stage. Pulse times are set in 5 ms steps; an on time, or any off time other than 0, must be at least 25 ms - the time the solenoid needs to react. Pulses are timed to the millisecond, independently of the control loop. If the final pressure isn't reached within the maximum time, the vent closes anyway and the fill completes, with an error logged.</p>
       <div class="field"><label><span data-i18n="admin_homing_duration">Homing duration (startup)</span><span class="unit">ms</span></label>
         <input type="number" id="homingDur" min="0" step="100"></div>
       <div class="field"><label><span data-i18n="admin_pressure_blank">Pressure blanking after any valve switch</span><span class="unit">ms</span></label>
@@ -1091,6 +1093,7 @@ async function load() {
     setv('ventEndPressure', c.vent.endPressureBar);
     setv('ventMaxTime', c.vent.maxTimeSec);
     setv('finalVentIdle', c.finalVent.idlePeriodSec);
+    setv('finalVentRepressurise', c.finalVent.repressuriseTimeMs);
     setv('mainVentPressure', c.finalVent.mainVentPressureBar);
     setv('idlePressure', c.finalVent.idlePressureBar);
     setv('homingDur', c.homing.durationMs);
@@ -1235,7 +1238,7 @@ async function apply(persist) {
       openPressureBar: num('ventOpenPressure'), endPressureBar: num('ventEndPressure'),
       maxTimeSec: int('ventMaxTime'),
     },
-    finalVent: { idlePeriodSec: int('finalVentIdle'), mainVentPressureBar: num('mainVentPressure'), idlePressureBar: num('idlePressure') },
+    finalVent: { idlePeriodSec: int('finalVentIdle'), repressuriseTimeMs: int('finalVentRepressurise'), mainVentPressureBar: num('mainVentPressure'), idlePressureBar: num('idlePressure') },
     canModule: {
       interface: v('canIface'),
       requestId: v('canReqId'),

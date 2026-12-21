@@ -139,9 +139,9 @@ func TestVentStepsDownOnOutputPressure(t *testing.T) {
 		c.tickVent(time.Now())
 	}
 
-	pulses("fast", 15*time.Millisecond, 300*time.Millisecond)
+	pulses("fast", 35*time.Millisecond, 300*time.Millisecond)
 	tick(201)
-	pulses("above intermediate", 15*time.Millisecond, 300*time.Millisecond)
+	pulses("above intermediate", 35*time.Millisecond, 300*time.Millisecond)
 	tick(200)
 	pulses("intermediate", 60*time.Millisecond, 150*time.Millisecond)
 	tick(210) // a bounce back over doesn't undo the step
@@ -250,11 +250,18 @@ func TestVentDTOValidation(t *testing.T) {
 		ok   bool
 	}{
 		{"defaults", VentConfigDTO{}, true},
-		{"custom", VentConfigDTO{OnTimeMs: ip(20), OffTimeMs: ip(0), SlowPressureBar: fp(250), SlowOnTimeMs: ip(1), SlowOffTimeMs: ip(0), OpenPressureBar: fp(50), EndPressureBar: fp(2)}, true},
+		{"custom", VentConfigDTO{OnTimeMs: ip(25), OffTimeMs: ip(0), SlowPressureBar: fp(250), SlowOnTimeMs: ip(45), SlowOffTimeMs: ip(25), OpenPressureBar: fp(50), EndPressureBar: fp(2)}, true},
 		{"zero on time", VentConfigDTO{OnTimeMs: ip(0)}, false},
-		{"negative off time", VentConfigDTO{OffTimeMs: ip(-1)}, false},
+		{"on time below solenoid minimum", VentConfigDTO{OnTimeMs: ip(20)}, false},
+		{"on time not a 5 ms step", VentConfigDTO{OnTimeMs: ip(37)}, false},
+		{"negative off time", VentConfigDTO{OffTimeMs: ip(-5)}, false},
+		{"off time below solenoid minimum", VentConfigDTO{OffTimeMs: ip(10)}, false},
+		{"off time not a 5 ms step", VentConfigDTO{OffTimeMs: ip(302)}, false},
 		{"zero slow on time", VentConfigDTO{SlowOnTimeMs: ip(0)}, false},
+		{"slow on time below solenoid minimum", VentConfigDTO{SlowOnTimeMs: ip(15)}, false},
+		{"slow on time not a 5 ms step", VentConfigDTO{SlowOnTimeMs: ip(61)}, false},
 		{"negative slow off time", VentConfigDTO{SlowOffTimeMs: ip(-1)}, false},
+		{"slow off time below solenoid minimum", VentConfigDTO{SlowOffTimeMs: ip(20)}, false},
 		{"negative final pressure", VentConfigDTO{EndPressureBar: fp(-1)}, false},
 		{"third stage at final", VentConfigDTO{OpenPressureBar: fp(0)}, false},
 		{"intermediate at third stage", VentConfigDTO{SlowPressureBar: fp(100)}, false},
@@ -272,7 +279,7 @@ func TestVentDTOValidation(t *testing.T) {
 func TestDefaultVentPulseTimes(t *testing.T) {
 	v := DefaultConfig().Vent
 	want := VentConfig{
-		OnTime: 15 * time.Millisecond, OffTime: 300 * time.Millisecond,
+		OnTime: 35 * time.Millisecond, OffTime: 300 * time.Millisecond,
 		SlowPressureBar: 200, SlowOnTime: 60 * time.Millisecond, SlowOffTime: 150 * time.Millisecond,
 		OpenPressureBar: 100, EndPressureBar: 0,
 		MaxTime: 2 * time.Minute,
@@ -312,7 +319,7 @@ func (v *ventEdgeIO) SetRelay(r RelayOutput, on bool) error {
 // it's far shorter than the control loop's poll period.
 func TestVentPulseTrainRealTiming(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Vent.OnTime, cfg.Vent.OffTime = 15*time.Millisecond, 40*time.Millisecond
+	cfg.Vent.OnTime, cfg.Vent.OffTime = 35*time.Millisecond, 40*time.Millisecond
 	sim := NewSimulatedIO()
 	defer sim.Close()
 	io := &ventEdgeIO{IO: sim}
@@ -321,7 +328,7 @@ func TestVentPulseTrainRealTiming(t *testing.T) {
 	c.phase = PhaseVenting
 	c.startVentPulsesLocked()
 	c.mu.Unlock()
-	time.Sleep(250 * time.Millisecond)
+	time.Sleep(300 * time.Millisecond)
 	c.Stop()
 	time.Sleep(60 * time.Millisecond)
 
@@ -329,7 +336,7 @@ func TestVentPulseTrainRealTiming(t *testing.T) {
 	edges := append([]ventEdge(nil), io.edges...)
 	io.mu.Unlock()
 	if len(edges) < 6 {
-		t.Fatalf("only %d vent edges in 250ms, want several 15/40ms pulses", len(edges))
+		t.Fatalf("only %d vent edges in 300ms, want several 35/40ms pulses", len(edges))
 	}
 	if !edges[0].open || edges[len(edges)-1].open {
 		t.Errorf("train should start open and finish closed after Stop: %+v", edges)
@@ -340,7 +347,7 @@ func TestVentPulseTrainRealTiming(t *testing.T) {
 		d := edges[i+1].at.Sub(edges[i].at)
 		want := 40 * time.Millisecond
 		if edges[i].open {
-			want = 15 * time.Millisecond
+			want = 35 * time.Millisecond
 		}
 		if d < want || d > want+10*time.Millisecond {
 			t.Errorf("edge %d (open=%v) held %v, want ~%v", i, edges[i].open, d, want)

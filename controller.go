@@ -171,7 +171,10 @@ type Controller struct {
 	lastActivity   time.Time
 	depStartedAt   time.Time
 	dep350Open     bool
-	depMainVent    bool
+	// depRepressurised is set once FinalVent.RepressuriseTime has passed
+	// and the final vent's pressure steps are live (see tickFinalVent).
+	depRepressurised bool
+	depMainVent      bool
 }
 
 // isActive reports whether p is a phase in which the controller is
@@ -1215,9 +1218,11 @@ func (c *Controller) stopVentPulsesLocked() {
 
 // ventPulsingLocked is whether the phase calls for the vent to be
 // pulsed: the post-fill vent, or the final vent before it reaches Main
-// Vent Pressure (when the vent is held open instead). c.mu must be held.
+// Vent Pressure (when the vent is held open instead) and after the line
+// has repressurised. c.mu must be held.
 func (c *Controller) ventPulsingLocked() bool {
-	return (c.phase == PhaseVenting && c.ventStage != ventHeldOpen) || (c.phase == PhaseDepressurising && !c.depMainVent)
+	return (c.phase == PhaseVenting && c.ventStage != ventHeldOpen) ||
+		(c.phase == PhaseDepressurising && c.depRepressurised && !c.depMainVent)
 }
 
 // ventPulseTimesLocked is the on/off times for the current pulse: the
@@ -1270,18 +1275,21 @@ func (c *Controller) ventPulseStep(gen uint64) (hold time.Duration, ok bool) {
 //
 // Once armed (a fill's pulsed vent has finished on a 700 bar system),
 // it waits for FinalVent.IdlePeriod with no activity on the job screens
-// (RecordActivity restarts the wait; manual mode holds it off), then:
+// (RecordActivity restarts the wait; manual mode holds it off), then
+// always runs, whatever the line pressure:
 //
-//  1. opens the 700 bar output and pulses the vent as after a fill (see
-//     startVentPulsesLocked);
-//  2. also opens the 350 bar output once output pressure is <= 350 bar;
-//  3. holds the vent fully open once output pressure is <= MainVentPressureBar;
-//  4. closes the vent and all three hydrogen valves once output pressure
+//  1. opens the 700 bar output, with the vent closed, repressurising
+//     the line from the last cylinder for FinalVent.RepressuriseTime -
+//     the pressure steps below aren't evaluated until then, since the
+//     line may start near 0 bar;
+//  2. pulses the vent with Vent.OnTime/OffTime (see startVentPulsesLocked);
+//  3. also opens the 350 bar output once output pressure is <= 350 bar;
+//  4. holds the vent fully open once output pressure is <= MainVentPressureBar;
+//  5. closes the vent and all three hydrogen valves once output pressure
 //     is below IdlePressureBar, and the job is Complete again.
 //
-// If output pressure is already below IdlePressureBar when the wait ends
-// there's nothing to vent and it doesn't start. Stop and faults leave
-// PhaseDepressurising (closing every valve) like any other active phase.
+// Stop and faults leave PhaseDepressurising (closing every valve) like
+// any other active phase.
 func (c *Controller) tickFinalVent(now time.Time) {
 	snap := c.live.Snapshot()
 	cfg := snap.FinalVent
@@ -1295,18 +1303,14 @@ func (c *Controller) tickFinalVent(now time.Time) {
 			return
 		}
 		c.finalVentArmed = false
-		if p < cfg.IdlePressureBar {
-			log.Printf("Final vent not needed - output pressure %.1f bar is already below %.1f bar", p, cfg.IdlePressureBar)
-			return
-		}
 		c.phase = PhaseDepressurising
 		c.depStartedAt = now
 		c.dep350Open = false
 		c.depMainVent = false
+		c.depRepressurised = false
 		_ = c.io.SetRelay(H2Input, false)
 		_ = c.io.SetRelay(H2Output700, true)
-		c.startVentPulsesLocked()
-		log.Printf("Final vent started at %.1f bar - 700 bar output open, vent pulsing", p)
+		log.Printf("Final vent started at %.1f bar - 700 bar output open, repressurising the line for %s", p, cfg.RepressuriseTime)
 		fallthrough
 
 	case PhaseDepressurising:
@@ -1314,6 +1318,14 @@ func (c *Controller) tickFinalVent(now time.Time) {
 			// An unreadable sensor faults via superviseSafety, which
 			// closes everything - just hold the current outputs until then.
 			return
+		}
+		if !c.depRepressurised {
+			if now.Sub(c.depStartedAt) < cfg.RepressuriseTime {
+				return
+			}
+			c.depRepressurised = true
+			c.startVentPulsesLocked()
+			log.Printf("Final vent: line repressurised to %.1f bar - vent pulsing", p)
 		}
 		if !c.dep350Open && p <= float64(Nozzle350) {
 			c.dep350Open = true

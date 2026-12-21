@@ -94,6 +94,23 @@ type VentConfigDTO struct {
 	MaxTimeSec      *int     `json:"maxTimeSec,omitempty"`
 }
 
+// checkVentPulseTime checks a vent pulse on/off time: a whole multiple
+// of VentPulseStep, and at least VentSolenoidMinTime - except that an
+// off time may be 0 (vent held open).
+func checkVentPulseTime(name string, d time.Duration, on bool) error {
+	step, min := int(VentPulseStep/time.Millisecond), int(VentSolenoidMinTime/time.Millisecond)
+	if d%VentPulseStep != 0 {
+		return fmt.Errorf("%s must be a multiple of %d ms", name, step)
+	}
+	if on && d < VentSolenoidMinTime {
+		return fmt.Errorf("%s must be at least %d ms - the vent solenoid needs that long to react", name, min)
+	}
+	if !on && d != 0 && d < VentSolenoidMinTime {
+		return fmt.Errorf("%s must be 0 (held open) or at least %d ms - the vent solenoid needs that long to react", name, min)
+	}
+	return nil
+}
+
 // ventFromDTO validates and merges the post-fill vent's DTO onto base.
 func ventFromDTO(base VentConfig, dto VentConfigDTO) (VentConfig, error) {
 	out := base
@@ -117,15 +134,21 @@ func ventFromDTO(base VentConfig, dto VentConfigDTO) (VentConfig, error) {
 	if dto.MaxTimeSec != nil {
 		out.MaxTime = time.Duration(*dto.MaxTimeSec) * time.Second
 	}
+	for _, pt := range []struct {
+		name string
+		d    time.Duration
+		on   bool
+	}{
+		{"vent pulse on time", out.OnTime, true},
+		{"vent pulse off time", out.OffTime, false},
+		{"vent slow pulse on time", out.SlowOnTime, true},
+		{"vent slow pulse off time", out.SlowOffTime, false},
+	} {
+		if err := checkVentPulseTime(pt.name, pt.d, pt.on); err != nil {
+			return base, err
+		}
+	}
 	switch {
-	case out.OnTime <= 0:
-		return base, fmt.Errorf("vent pulse on time must be greater than zero")
-	case out.OffTime < 0:
-		return base, fmt.Errorf("vent pulse off time cannot be negative")
-	case out.SlowOnTime <= 0:
-		return base, fmt.Errorf("vent slow pulse on time must be greater than zero")
-	case out.SlowOffTime < 0:
-		return base, fmt.Errorf("vent slow pulse off time cannot be negative")
 	case out.EndPressureBar < 0:
 		return base, fmt.Errorf("vent final pressure cannot be negative")
 	case out.OpenPressureBar <= out.EndPressureBar:
@@ -141,7 +164,10 @@ func ventFromDTO(base VentConfig, dto VentConfigDTO) (VentConfig, error) {
 // FinalVentConfigDTO is a pointer in ConfigDTO so a config file saved
 // before the final vent existed keeps its defaults.
 type FinalVentConfigDTO struct {
-	IdlePeriodSec       int     `json:"idlePeriodSec"`
+	IdlePeriodSec int `json:"idlePeriodSec"`
+	// RepressuriseTimeMs is a pointer so a config file saved before it
+	// existed keeps the default.
+	RepressuriseTimeMs  *int    `json:"repressuriseTimeMs,omitempty"`
 	MainVentPressureBar float64 `json:"mainVentPressureBar"`
 	IdlePressureBar     float64 `json:"idlePressureBar"`
 }
@@ -522,6 +548,7 @@ func ToDTO(c Config) ConfigDTO {
 		Vent: ventToDTO(c.Vent),
 		FinalVent: &FinalVentConfigDTO{
 			IdlePeriodSec:       int(c.FinalVent.IdlePeriod / time.Second),
+			RepressuriseTimeMs:  func() *int { n := int(c.FinalVent.RepressuriseTime / time.Millisecond); return &n }(),
 			MainVentPressureBar: c.FinalVent.MainVentPressureBar,
 			IdlePressureBar:     c.FinalVent.IdlePressureBar,
 		},
@@ -598,6 +625,9 @@ func FromDTO(base Config, dto ConfigDTO) (Config, error) {
 		if fv.IdlePeriodSec < 0 {
 			return base, fmt.Errorf("final vent idle period cannot be negative")
 		}
+		if r := fv.RepressuriseTimeMs; r != nil && *r < 0 {
+			return base, fmt.Errorf("final vent repressurise time cannot be negative")
+		}
 		if fv.IdlePressureBar < 0 {
 			return base, fmt.Errorf("idle pressure cannot be negative")
 		}
@@ -651,8 +681,12 @@ func FromDTO(base Config, dto ConfigDTO) (Config, error) {
 	if fv := dto.FinalVent; fv != nil {
 		out.FinalVent = FinalVentConfig{
 			IdlePeriod:          time.Duration(fv.IdlePeriodSec) * time.Second,
+			RepressuriseTime:    base.FinalVent.RepressuriseTime,
 			MainVentPressureBar: fv.MainVentPressureBar,
 			IdlePressureBar:     fv.IdlePressureBar,
+		}
+		if r := fv.RepressuriseTimeMs; r != nil {
+			out.FinalVent.RepressuriseTime = time.Duration(*r) * time.Millisecond
 		}
 	}
 	out.VentFan.OffDelay = time.Duration(dto.VentFan.OffDelayMs) * time.Millisecond

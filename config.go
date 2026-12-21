@@ -281,18 +281,28 @@ type TankConfig struct {
 // anyway and the fill completes, with an error logged - so the skid
 // isn't left venting with new fills refused.
 //
-// A 0 off time holds the vent open for that stage. The final vent's
+// A 0 off time holds the vent open for that stage. Pulse times are in
+// whole multiples of VentPulseStep, and an on time - or an off time other
+// than 0 - is at least VentSolenoidMinTime, the time the solenoid needs
+// to react. The final vent's
 // pulses (see Controller.tickFinalVent) use OnTime/OffTime too. Pulses
 // are timed by their own goroutine (see Controller.runVentPulses), not
 // the control loop, so on/off times are honoured to the millisecond even
 // though they're far shorter than PollPeriod; all four are set in whole
 // milliseconds from the admin screen.
+// VentPulseStep is the increment vent pulse on/off times are set in, and
+// VentSolenoidMinTime the shortest the vent solenoid can react to.
+const (
+	VentPulseStep       = 5 * time.Millisecond
+	VentSolenoidMinTime = 25 * time.Millisecond
+)
+
 type VentConfig struct {
-	OnTime          time.Duration // > 0: how long the vent is open each pulse
-	OffTime         time.Duration // >= 0: how long it's then closed before the next
+	OnTime          time.Duration // >= VentSolenoidMinTime: how long the vent is open each pulse
+	OffTime         time.Duration // 0 or >= VentSolenoidMinTime: how long it's then closed before the next
 	SlowPressureBar float64       // at or below this output pressure, pulse with SlowOnTime/SlowOffTime
-	SlowOnTime      time.Duration // > 0
-	SlowOffTime     time.Duration // >= 0
+	SlowOnTime      time.Duration // as OnTime
+	SlowOffTime     time.Duration // as OffTime
 	OpenPressureBar float64       // at or below this output pressure, hold the vent open
 	EndPressureBar  float64       // at or below this output pressure, close the vent - the fill is complete
 	MaxTime         time.Duration // > 0: the vent closes after this long even if EndPressureBar isn't reached
@@ -304,6 +314,7 @@ type VentConfig struct {
 // option.
 type FinalVentConfig struct {
 	IdlePeriod          time.Duration // no-activity wait after the post-fill vent before the final vent starts
+	RepressuriseTime    time.Duration // after the 700 bar output opens, how long the line refills from the cylinder before venting starts
 	MainVentPressureBar float64       // at or below this output pressure the vent is held fully open instead of pulsed
 	IdlePressureBar     float64       // below this output pressure the final vent ends and every hydrogen valve closes
 }
@@ -476,12 +487,12 @@ func DefaultConfig() Config {
 		},
 		Tank: TankConfig{VolumeLitres: 300, NominalPressureBar: 200, NominalTempC: 15},
 		Vent: VentConfig{
-			OnTime: 15 * time.Millisecond, OffTime: 300 * time.Millisecond,
+			OnTime: 35 * time.Millisecond, OffTime: 300 * time.Millisecond,
 			SlowPressureBar: 200, SlowOnTime: 60 * time.Millisecond, SlowOffTime: 150 * time.Millisecond,
 			OpenPressureBar: 100, EndPressureBar: 0,
 			MaxTime: 2 * time.Minute,
 		},
-		FinalVent:  FinalVentConfig{IdlePeriod: 2 * time.Minute, MainVentPressureBar: 50, IdlePressureBar: 5},
+		FinalVent:  FinalVentConfig{IdlePeriod: 2 * time.Minute, RepressuriseTime: 2 * time.Second, MainVentPressureBar: 50, IdlePressureBar: 5},
 		VentFan:    VentFanConfig{OffDelay: 10 * time.Second},
 		CoolingFan: CoolingFanConfig{SetpointC: 50},
 		// CAN pressure input module: 6 channels, protocol confirmed

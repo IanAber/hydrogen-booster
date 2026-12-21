@@ -17,7 +17,7 @@ type finalVentRig struct {
 
 func newFinalVentRig(t *testing.T) *finalVentRig {
 	cfg := DefaultConfig()
-	cfg.FinalVent = FinalVentConfig{IdlePeriod: time.Minute, MainVentPressureBar: 50, IdlePressureBar: 5}
+	cfg.FinalVent = FinalVentConfig{IdlePeriod: time.Minute, RepressuriseTime: 2 * time.Second, MainVentPressureBar: 50, IdlePressureBar: 5}
 	io := NewSimulatedIO()
 	io.Close() // stop the background physics - pressure is set by hand below
 	c := NewController(NewLiveConfig(cfg), io)
@@ -60,8 +60,6 @@ func (r *finalVentRig) completeFill() time.Time {
 	if !r.c.finalVentArmed {
 		r.t.Fatal("final vent should be armed after the post-fill vent")
 	}
-	// Give the final vent something to depressurise.
-	r.setPressure(650)
 	return r.c.lastActivity
 }
 
@@ -88,12 +86,24 @@ func TestFinalVentSequence(t *testing.T) {
 	c.tickFinalVent(idleFrom.Add(time.Minute - time.Millisecond))
 	r.expect("idle period", PhaseComplete, false, false, false, false)
 
+	// The post-fill vent left the line at 0 bar; the final vent runs anyway.
 	start := idleFrom.Add(time.Minute)
 	c.tickFinalVent(start)
-	r.expect("final vent start", PhaseDepressurising, false, false, true, false)
+	r.expect("final vent start - repressurising", PhaseDepressurising, false, false, true, false)
 	if !c.Status().Running {
 		t.Error("Status.Running should be true during the final vent")
 	}
+	// Still near 0 bar while the line refills: no pressure step fires.
+	r.setPressure(1)
+	c.tickFinalVent(start.Add(1900 * time.Millisecond))
+	if r.pulse() {
+		t.Error("the vent shouldn't pulse while the line repressurises")
+	}
+	r.expect("repressurising at 1 bar", PhaseDepressurising, false, false, true, false)
+
+	r.setPressure(650)
+	c.tickFinalVent(start.Add(2 * time.Second))
+	r.expect("repressurised", PhaseDepressurising, false, false, true, false)
 	r.pulse()
 	r.expect("pulse open", PhaseDepressurising, true, false, true, false)
 	r.pulse()
@@ -142,8 +152,7 @@ func TestFinalVentWaitsForInactivity(t *testing.T) {
 	r.c.tickFinalVent(activity.Add(time.Minute - time.Second))
 	r.expect("activity restarted the wait", PhaseComplete, false, false, false, false)
 	r.c.tickFinalVent(activity.Add(time.Minute))
-	r.pulse()
-	r.expect("idle after activity", PhaseDepressurising, true, false, true, false)
+	r.expect("idle after activity", PhaseDepressurising, false, false, true, false)
 }
 
 func TestFinalVentHeldOffByManualMode(t *testing.T) {
@@ -158,15 +167,20 @@ func TestFinalVentHeldOffByManualMode(t *testing.T) {
 	}
 }
 
-func TestFinalVentSkippedWhenAlreadyDepressurised(t *testing.T) {
+// A line that doesn't repressurise (an empty last cylinder) is closed
+// up again once the repressurise time is over.
+func TestFinalVentEndsIfLineDoesNotRepressurise(t *testing.T) {
 	r := newFinalVentRig(t)
 	idleFrom := r.completeFill()
+	start := idleFrom.Add(time.Minute)
+	r.c.tickFinalVent(start)
+	r.expect("started at 0 bar", PhaseDepressurising, false, false, true, false)
 	r.setPressure(3)
-	r.c.tickFinalVent(idleFrom.Add(time.Minute))
+	r.c.tickFinalVent(start.Add(2 * time.Second))
 	r.expect("nothing to vent", PhaseComplete, false, false, false, false)
 	r.setPressure(400)
-	r.c.tickFinalVent(idleFrom.Add(2 * time.Minute))
-	r.expect("disarmed", PhaseComplete, false, false, false, false)
+	r.c.tickFinalVent(start.Add(time.Hour))
+	r.expect("runs once per fill", PhaseComplete, false, false, false, false)
 }
 
 func TestFinalVentNotArmedOn350OnlySystem(t *testing.T) {
@@ -189,14 +203,17 @@ func TestStartRefusedAndStopAllowedDuringFinalVent(t *testing.T) {
 	r := newFinalVentRig(t)
 	idleFrom := r.completeFill()
 	r.c.tickFinalVent(idleFrom.Add(time.Minute))
+	r.setPressure(650)
+	r.c.tickFinalVent(idleFrom.Add(time.Minute + 2*time.Second))
 	if err := r.c.Start(JobRequest{TargetPressureBar: 300, TargetMassKg: 999, Nozzle: Nozzle350}); err == nil {
 		t.Fatal("Start should be refused during the final vent")
 	}
 	r.pulse()
+	r.expect("pulsing", PhaseDepressurising, true, false, true, false)
 	r.c.Stop()
 	r.pulse()
 	r.pulse()
-	r.c.tickFinalVent(idleFrom.Add(time.Minute + 100*time.Millisecond))
+	r.c.tickFinalVent(idleFrom.Add(time.Minute + 3*time.Second))
 	r.expect("stopped", PhaseIdle, false, false, false, false)
 }
 
@@ -218,6 +235,7 @@ func TestVentLedFlashesDuringFinalVent(t *testing.T) {
 
 func TestFinalVentConfigValidation(t *testing.T) {
 	base := DefaultConfig()
+	ms := func(n int) *int { return &n }
 	for _, tc := range []struct {
 		fv FinalVentConfigDTO
 		ok bool
@@ -226,6 +244,7 @@ func TestFinalVentConfigValidation(t *testing.T) {
 		{FinalVentConfigDTO{IdlePeriodSec: -1, MainVentPressureBar: 50, IdlePressureBar: 5}, false},
 		{FinalVentConfigDTO{IdlePeriodSec: 120, MainVentPressureBar: 5, IdlePressureBar: 5}, false},
 		{FinalVentConfigDTO{IdlePeriodSec: 120, MainVentPressureBar: 50, IdlePressureBar: -1}, false},
+		{FinalVentConfigDTO{IdlePeriodSec: 120, RepressuriseTimeMs: ms(-1), MainVentPressureBar: 50, IdlePressureBar: 5}, false},
 	} {
 		dto := ToDTO(base)
 		fv := tc.fv
@@ -242,5 +261,24 @@ func TestFinalVentConfigValidation(t *testing.T) {
 	dto.FinalVent = nil
 	if got, err := FromDTO(base, dto); err != nil || got.FinalVent != base.FinalVent {
 		t.Errorf("legacy config: %+v, %v - want defaults", got.FinalVent, err)
+	}
+}
+
+func TestFinalVentRepressuriseTimeConfig(t *testing.T) {
+	base := DefaultConfig()
+	if got := base.FinalVent.RepressuriseTime; got != 2*time.Second {
+		t.Errorf("default repressurise time = %v, want 2s", got)
+	}
+	dto := ToDTO(base)
+	n := 750
+	dto.FinalVent.RepressuriseTimeMs = &n
+	got, err := FromDTO(base, dto)
+	if err != nil || got.FinalVent.RepressuriseTime != 750*time.Millisecond {
+		t.Errorf("repressurise time = %v, %v; want 750ms", got.FinalVent.RepressuriseTime, err)
+	}
+	// A file saved before the setting existed keeps the default.
+	dto.FinalVent.RepressuriseTimeMs = nil
+	if got, err := FromDTO(base, dto); err != nil || got.FinalVent.RepressuriseTime != 2*time.Second {
+		t.Errorf("legacy repressurise time = %v, %v; want 2s", got.FinalVent.RepressuriseTime, err)
 	}
 }

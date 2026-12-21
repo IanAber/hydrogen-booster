@@ -50,7 +50,7 @@ no hardware attached.
   system with the 700 bar option the 700 bar vent (`VentValve`) then
   runs after every completed fill, with every supply valve still shut,
   stepping down on output pressure (`Controller.tickVent`):
-  1. pulsed 15 ms open / 300 ms closed;
+  1. pulsed 35 ms open / 300 ms closed;
   2. at or below the **intermediate pressure** (200 bar), pulsed
      60 ms open / 150 ms closed;
   3. at or below the **third stage pressure** (100 bar), held open;
@@ -62,23 +62,28 @@ no hardware attached.
   error logged, so a sensor that never reads quite zero can't leave the
   skid venting with new fills refused.
 
-  Every pressure, pulse time (in ms) and the maximum time (in seconds)
-  is set on the admin screen; the
-  figures above are the defaults. Each step latches, so a reading
-  bouncing back over a threshold doesn't undo it. The pulses are timed
+  Every pressure, pulse time (in 5 ms steps) and the maximum time (in
+  seconds) is set on the admin screen; the figures above are the
+  defaults. An on time, or any off time other than 0, must be at least
+  25 ms - the time the vent solenoid needs to react. Each step latches,
+  so a reading bouncing back over a threshold doesn't undo it. The pulses are timed
   by their own goroutine, not the 100 ms control loop, so on times far
   shorter than the poll period are honoured.
 
 - **Final vent** (`Controller.tickFinalVent`, 700 bar systems only): after
   a fill's pulsed vent an idle period starts (admin screen, seconds); any
   tap or key press on the customer or operator screen (`POST
-  /api/activity`) restarts it. Once it runs out, the 700 bar output opens
-  and the vent pulses again; at 350 bar or less the 350 bar output opens
+  /api/activity`) restarts it. Once it runs out the final vent always
+  runs, whatever the line pressure: the 700 bar output opens with the
+  vent closed, repressurising the line from the last cylinder for the
+  **repressurise time** (default 2 s, admin screen, ms) - no pressure
+  step is acted on until then, since the line may start near 0 bar -
+  then the vent pulses; at 350 bar or less the 350 bar output opens
   too; at the **Main Vent Pressure** the vent is held fully open; below
   the **Idle Pressure** the vent and all three hydrogen valves close. The
   Vent Active LED flashes at 1 Hz throughout, and the screens show the
   phase as "Final vent" (`depressurising`) - Start is refused, Stop
-  aborts it. Skipped if output pressure is already below Idle Pressure.
+  aborts it.
 
 - **Status LEDs** (`ledmodule.go`, `Controller.tickLeds`): four indicator
   LEDs on the board's digital output connectors (Output 0-7 = GPIO17, 19,
