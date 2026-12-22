@@ -113,24 +113,25 @@ func (m *RelayModule) currentSignature() string {
 }
 
 func (m *RelayModule) openLines(cfg RelayModuleConfig) error {
-	var offsets []int
+	// Request every one of the expander's ports, not just the assigned
+	// ones, so the relay test page (see RelayTestSet in relaytest.go) can
+	// drive a spare relay too. Each line's index in the request is its
+	// port number. Every line starts low (relays off), so an unwired or
+	// unassigned port is left exactly as it was before.
+	offsets := make([]int, RelayPortCount)
+	for i := range offsets {
+		offsets[i] = i
+	}
 	idx := map[RelayOutput]int{}
 	for _, ch := range cfg.Channels {
-		if !ch.Enabled {
-			continue
+		if ch.Enabled {
+			idx[ch.Assigned] = ch.Port
 		}
-		idx[ch.Assigned] = len(offsets)
-		offsets = append(offsets, ch.Port)
-	}
-	if len(offsets) == 0 {
-		return fmt.Errorf("no relay channels enabled")
 	}
 
 	// Release any existing line request before asking for the new one -
-	// the new set of enabled lines usually overlaps the old set (e.g.
-	// adding one more channel keeps every previously-enabled line too),
-	// and the kernel refuses to grant a second exclusive request for a
-	// line this same handle is still holding open.
+	// the kernel refuses to grant a second exclusive request for a line
+	// this same handle is still holding open.
 	m.mu.Lock()
 	oldLines := m.lines
 	m.lines = nil
@@ -197,4 +198,72 @@ func (m *RelayModule) RelayState(r RelayOutput) (on bool, handled bool, err erro
 		return false, true, err
 	}
 	return bits&(uint64(1)<<uint(idx)) != 0, true, nil
+}
+
+// SetPort drives one expander port directly, whatever (if anything) it
+// is assigned to - for the relay test page. handled is false when the
+// module isn't live, so CompositeIO falls back to its simulated ports.
+func (m *RelayModule) SetPort(port int, on bool) (handled bool, err error) {
+	if port < 0 || port >= RelayPortCount {
+		return false, fmt.Errorf("port %d is out of range 0-%d", port, RelayPortCount-1)
+	}
+	m.mu.Lock()
+	lines := m.lines
+	m.mu.Unlock()
+	if lines == nil {
+		return false, nil
+	}
+	bit := uint64(1) << uint(port)
+	bits := uint64(0)
+	if on {
+		bits = bit
+	}
+	return true, lines.SetValues(bit, bits)
+}
+
+// PortState reads back one expander port's level; handled is false
+// when the module isn't live.
+func (m *RelayModule) PortState(port int) (on bool, handled bool, err error) {
+	if port < 0 || port >= RelayPortCount {
+		return false, false, fmt.Errorf("port %d is out of range 0-%d", port, RelayPortCount-1)
+	}
+	m.mu.Lock()
+	lines := m.lines
+	m.mu.Unlock()
+	if lines == nil {
+		return false, false, nil
+	}
+	bits, err := lines.GetValues()
+	if err != nil {
+		return false, true, err
+	}
+	return bits&(uint64(1)<<uint(port)) != 0, true, nil
+}
+
+// AssignedValve reports which valve, if any, an enabled channel assigns
+// to port in the current config.
+func (m *RelayModule) AssignedValve(port int) (RelayOutput, bool) {
+	return relayAssignedToPort(m.live.Snapshot().RelayModule, port)
+}
+
+// relayAssignedToPort reports which valve, if any, an enabled channel
+// of cfg assigns to port.
+func relayAssignedToPort(cfg RelayModuleConfig, port int) (RelayOutput, bool) {
+	for _, ch := range cfg.Channels {
+		if ch.Enabled && ch.Port == port {
+			return ch.Assigned, true
+		}
+	}
+	return 0, false
+}
+
+// relayPort reports which port, if any, an enabled channel of cfg
+// assigns r to.
+func relayPort(cfg RelayModuleConfig, r RelayOutput) (int, bool) {
+	for _, ch := range cfg.Channels {
+		if ch.Enabled && ch.Assigned == r {
+			return ch.Port, true
+		}
+	}
+	return 0, false
 }

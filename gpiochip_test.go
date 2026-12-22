@@ -45,7 +45,7 @@ func fakeOpenFn(lines *fakeGpioLines, offsets *[]int) func(string, []int, string
 	}
 }
 
-func TestRelayModuleOpenLinesUsesEnabledChannelsInOrder(t *testing.T) {
+func TestRelayModuleOpenLinesRequestsEveryPort(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.RelayModule.LiveEnabled = true
 	cfg.RelayModule.Channels[0] = RelayChannelConfig{Enabled: true, Assigned: Valve1A, Port: 7}
@@ -63,25 +63,30 @@ func TestRelayModuleOpenLinesUsesEnabledChannelsInOrder(t *testing.T) {
 	if err := rm.openLines(cfg.RelayModule); err != nil {
 		t.Fatal(err)
 	}
-	if len(openedOffsets) != 2 || openedOffsets[0] != 7 || openedOffsets[1] != 3 {
-		t.Fatalf("openedOffsets = %v, want [7 3]", openedOffsets)
+	if len(openedOffsets) != RelayPortCount {
+		t.Fatalf("openedOffsets = %v, want all %d ports", openedOffsets, RelayPortCount)
+	}
+	for i, off := range openedOffsets {
+		if off != i {
+			t.Fatalf("openedOffsets = %v, want 0..%d in order", openedOffsets, RelayPortCount-1)
+		}
 	}
 
-	// Valve1A -> index 0 (bit 0), VentValve -> index 1 (bit 1).
+	// Each line's bit is its port: Valve1A -> bit 7, VentValve -> bit 3.
 	handled, err := rm.SetRelay(Valve1A, true)
 	if !handled || err != nil {
 		t.Fatalf("SetRelay(Valve1A) handled=%v err=%v", handled, err)
 	}
-	if fake.bits != 0x1 {
-		t.Errorf("bits = %#x, want 0x1", fake.bits)
+	if fake.bits != 0x80 {
+		t.Errorf("bits = %#x, want 0x80", fake.bits)
 	}
 
 	handled, err = rm.SetRelay(VentValve, true)
 	if !handled || err != nil {
 		t.Fatalf("SetRelay(VentValve) handled=%v err=%v", handled, err)
 	}
-	if fake.bits != 0x3 {
-		t.Errorf("bits = %#x, want 0x3", fake.bits)
+	if fake.bits != 0x88 {
+		t.Errorf("bits = %#x, want 0x88", fake.bits)
 	}
 
 	// Turning Valve1A off must not disturb VentValve's bit.
@@ -89,8 +94,8 @@ func TestRelayModuleOpenLinesUsesEnabledChannelsInOrder(t *testing.T) {
 	if !handled || err != nil {
 		t.Fatalf("SetRelay(Valve1A off) handled=%v err=%v", handled, err)
 	}
-	if fake.bits != 0x2 {
-		t.Errorf("bits = %#x, want 0x2 (VentValve should remain on)", fake.bits)
+	if fake.bits != 0x8 {
+		t.Errorf("bits = %#x, want 0x8 (VentValve should remain on)", fake.bits)
 	}
 
 	on, handled, err := rm.RelayState(VentValve)
@@ -175,7 +180,38 @@ func TestRelayModuleReopensOnConfigChange(t *testing.T) {
 	if !first.closeSeen {
 		t.Error("expected the old line request to be closed on reopen")
 	}
-	if len(secondOffsets) != 1 || secondOffsets[0] != 5 {
-		t.Errorf("secondOffsets = %v, want [5]", secondOffsets)
+	if handled, err := rm.SetRelay(Valve1A, true); !handled || err != nil {
+		t.Fatalf("SetRelay(Valve1A) handled=%v err=%v", handled, err)
+	}
+	if second.bits != 1<<5 {
+		t.Errorf("bits = %#x, want %#x (Valve1A re-mapped to port 5)", second.bits, 1<<5)
+	}
+}
+
+func TestRelayModuleSetPortDrivesSparePort(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.RelayModule.LiveEnabled = true
+	live := NewLiveConfig(cfg)
+
+	fake := &fakeGpioLines{}
+	var offsets []int
+	rm := NewRelayModule(live, fakeOpenFn(fake, &offsets))
+	if handled, _ := rm.SetPort(14, true); handled {
+		t.Fatal("SetPort before the lines are open should be unhandled")
+	}
+	if err := rm.openLines(cfg.RelayModule); err != nil {
+		t.Fatal(err)
+	}
+	if handled, err := rm.SetPort(14, true); !handled || err != nil {
+		t.Fatalf("SetPort(14) handled=%v err=%v", handled, err)
+	}
+	if fake.bits != 1<<14 {
+		t.Errorf("bits = %#x, want %#x", fake.bits, 1<<14)
+	}
+	if on, handled, err := rm.PortState(14); !on || !handled || err != nil {
+		t.Errorf("PortState(14) = %v,%v,%v, want true,true,nil", on, handled, err)
+	}
+	if _, err := rm.SetPort(16, true); err == nil {
+		t.Error("SetPort(16) should be refused as out of range")
 	}
 }

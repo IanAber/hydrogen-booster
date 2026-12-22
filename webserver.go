@@ -93,11 +93,13 @@ func (w *WebServer) ListenAndServe() error {
 	mux.HandleFunc("/history.html", w.requireAuth(w.serveStatic("history.html")))
 	mux.HandleFunc("/log.html", w.requireAuth(w.serveStatic("log.html")))
 	mux.HandleFunc("/manual.html", w.requireAuth(w.serveStatic("manual.html")))
+	mux.HandleFunc("/relays.html", w.requireAuth(w.serveStatic("relays.html")))
 	mux.HandleFunc("/api/diagnostics", w.requireAuth(w.handleDiagnostics))
 	mux.HandleFunc("/api/clearfault", w.requireAuth(w.handleClearFault))
 	mux.HandleFunc("/api/manual/enable", w.requireAuth(w.handleManualEnable))
 	mux.HandleFunc("/api/manual/pump", w.requireAuth(w.handleManualPump))
 	mux.HandleFunc("/api/manual/jog", w.requireAuth(w.handleManualJog))
+	mux.HandleFunc("/api/relaytest", w.requireAuth(w.handleRelayTest))
 	mux.HandleFunc("/api/config", w.requireAuthUnlessLocalRead(w.handleConfig))
 	mux.HandleFunc("/api/can/status", w.requireAuth(w.handleCanStatus))
 	mux.HandleFunc("/api/can/sim", w.requireAuth(w.handleCanSim))
@@ -237,6 +239,35 @@ func (w *WebServer) handleManualPump(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rw.WriteHeader(http.StatusOK)
+}
+
+type relayTestRequest struct {
+	Port int  `json:"port"`
+	On   bool `json:"on"` // true while the button is held (repeated), false on release
+}
+
+// handleRelayTest serves the relay test page: GET reports every relay
+// output's state, POST closes or opens one - see
+// Controller.RelayTestSet.
+func (w *WebServer) handleRelayTest(rw http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		rw.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(rw).Encode(w.ctrl.RelayTestStatus())
+	case http.MethodPost:
+		var req relayTestRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(rw, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		if err := w.ctrl.RelayTestSet(req.Port, req.On); err != nil {
+			writeError(rw, r, err, http.StatusBadRequest)
+			return
+		}
+		rw.WriteHeader(http.StatusOK)
+	default:
+		http.Error(rw, "GET or POST required", http.StatusMethodNotAllowed)
+	}
 }
 
 type manualJogRequest struct {

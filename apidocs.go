@@ -73,6 +73,12 @@ var apiDocs = []apiEndpointDoc{
 		Request: `{"stage":1, "direction":"up", "active":true}`,
 	},
 	{
+		Method: "GET, POST", Path: "/api/relaytest", Auth: authStaff,
+		Summary:  "Relay test page. GET reports every relay expander output (ports 0-15) with its assigned valve, if any. POST on=true closes one relay (manual mode only; a pump motor's relay is refused while faulted or a sensor is not ready) and must be repeated at least every second while it should stay closed, or it opens again; on=false opens it. A release only affects a relay this endpoint closed.",
+		Request:  `{"port":3, "on":true}`,
+		Response: `GET: {"manualMode":true, "live":false, "ports":[{"port":0, "assigned":"Valve1A(dir)", "on":false, "held":false}, ...]}`,
+	},
+	{
 		Method: "GET, POST", Path: "/api/config", Auth: authStaff,
 		Summary:  "GET the current editable configuration; POST a new one (applies immediately, add ?persist=true to also save to the config file on disk).",
 		Request:  "POST body: a full ConfigDTO (see admin.html for every field)",

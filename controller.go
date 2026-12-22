@@ -145,6 +145,11 @@ type Controller struct {
 	// the relief valve - see ManualJog's doc comment.
 	manualReverse [2]manualReverseState
 
+	// relayTestHeld holds, per relay expander port, the dead-man
+	// deadline of a relay the relay test page is holding closed - see
+	// relaytest.go.
+	relayTestHeld map[int]time.Time
+
 	// ventStartedAt is when the current PhaseVenting began (for its
 	// log). ventStage is how far the post-fill vent has stepped down -
 	// see tickVent; it latches, so a reading bouncing back over a
@@ -242,6 +247,7 @@ func (c *Controller) Run() {
 		c.superviseSafety()
 		c.tickFans(now)
 		c.tickManualJog(now)
+		c.tickRelayTest(now)
 		c.superviseJob()
 		c.tickVent(now)
 		c.tickFinalVent(now)
@@ -503,7 +509,7 @@ func (c *Controller) tickFans(now time.Time) {
 		c.mu.Lock()
 		c.ventDemandOffSince = time.Time{}
 		c.mu.Unlock()
-		_ = c.io.SetRelay(VentFan, true)
+		c.setFan(VentFan, true)
 	} else {
 		c.mu.Lock()
 		if c.ventDemandOffSince.IsZero() {
@@ -512,7 +518,7 @@ func (c *Controller) tickFans(now time.Time) {
 		elapsed := now.Sub(c.ventDemandOffSince)
 		c.mu.Unlock()
 		if elapsed >= c.live.Snapshot().VentFan.OffDelay {
-			_ = c.io.SetRelay(VentFan, false)
+			c.setFan(VentFan, false)
 		}
 	}
 
@@ -530,7 +536,16 @@ func (c *Controller) tickFans(now time.Time) {
 	}
 	c.oilAboveSetpoint = hot
 	c.mu.Unlock()
-	_ = c.io.SetRelay(CoolingFan, anyPumpOn || hot)
+	c.setFan(CoolingFan, anyPumpOn || hot)
+}
+
+// setFan drives a fan relay for tickFans, unless the relay test page is
+// holding it closed - otherwise every tick would undo the test.
+func (c *Controller) setFan(r RelayOutput, on bool) {
+	if c.relayTestHolding(r) {
+		return
+	}
+	_ = c.io.SetRelay(r, on)
 }
 
 // raiseFault records a fault from plain (untranslated) text.
@@ -940,6 +955,11 @@ func (c *Controller) SetManualMode(enable bool) error {
 	c.manualReverse = [2]manualReverseState{}
 	c.mu.Unlock()
 
+	// Open anything the relay test page is holding first, so the safe
+	// defaults below have the last word (e.g. a relief valve held and
+	// released there still ends up open).
+	c.releaseRelayTest()
+
 	snap := c.live.Snapshot()
 	for _, cfg := range []StageConfig{snap.Stage1, snap.Stage2} {
 		_ = c.io.SetRelay(cfg.DirRelay, false)
@@ -980,17 +1000,23 @@ func (c *Controller) ManualSetPump(stage int, on bool) error {
 		return msgErr("stage_invalid", nil, "stage must be 1 or 2")
 	}
 	if on {
-		c.mu.Lock()
-		faulted := c.phase == PhaseFault
-		c.mu.Unlock()
-		if faulted {
-			return msgErr("pump_blocked_by_fault", nil, "cannot start a pump while a fault is active - clear the fault first")
-		}
-		if err := c.sensorsReady(); err != nil {
+		if err := c.pumpStartAllowed(); err != nil {
 			return err
 		}
 	}
 	return c.io.SetRelay(pump, on)
+}
+
+// pumpStartAllowed refuses turning a pump motor on by hand (manual page
+// or relay test page) while a fault is active or a sensor is not ready.
+func (c *Controller) pumpStartAllowed() error {
+	c.mu.Lock()
+	faulted := c.phase == PhaseFault
+	c.mu.Unlock()
+	if faulted {
+		return msgErr("pump_blocked_by_fault", nil, "cannot start a pump while a fault is active - clear the fault first")
+	}
+	return c.sensorsReady()
 }
 
 // setManualReverse records (or clears) stage idx's (0 or 1) pending

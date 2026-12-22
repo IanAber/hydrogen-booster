@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay Test</title>
+<style>
+  :root {
+    --bg: #0f1417; --panel: #171f24; --panel2: #1e2830; --border: #2a3742;
+    --text: #e6edf2; --muted: #8b9aa5; --accent: #3aa0ff; --good: #35c26b;
+    --warn: #f2b53d; --bad: #ef4b4b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .banner {
+    background: #000; display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 12px 24px;
+  }
+  .banner-logo { height: 40px; width: auto; display: block; }
+  .banner-title {
+    margin: 0; color: #fff; font-size: 28px; font-weight: 700;
+    letter-spacing: .02em; text-align: left;
+  }
+  @media (max-width: 600px) { .banner-title { font-size: 20px; } }
+  header {
+    padding: 16px 24px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 10px;
+  }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header nav { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header nav a { color: var(--muted); font-size: 13px; text-decoration: none; }
+  header nav a:hover { color: var(--text); }
+  .mode-pill {
+    padding: 5px 12px; border-radius: 999px; font-weight: 700; font-size: 12px;
+    text-transform: uppercase; letter-spacing: .04em; background: #26323b;
+  }
+  main { padding: 20px 24px; max-width: 1100px; margin: 0 auto; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 18px 20px; margin-bottom: 20px;
+  }
+  .card h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); margin: 0 0 14px; }
+  .control-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  button.primary, button.danger {
+    padding: 12px 20px; border-radius: 6px; border: none; font-size: 15px;
+    font-weight: 600; cursor: pointer;
+  }
+  button.primary { background: var(--accent); color: #06192a; }
+  button.danger { background: var(--bad); color: #2a0505; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .error { color: var(--bad); font-size: 13px; margin-top: 10px; min-height: 16px; white-space: pre-line; }
+
+  .relay-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 820px) { .relay-grid { grid-template-columns: repeat(2, 1fr); } }
+  .relaybtn {
+    position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+    min-height: 96px; padding: 14px 14px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: #243039; color: var(--text);
+    text-align: left; cursor: pointer;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    touch-action: none;
+  }
+  .relaybtn .num { font-size: 17px; font-weight: 700; }
+  .relaybtn .port { font-size: 12px; color: var(--muted); }
+  .relaybtn .assigned { font-size: 13px; }
+  .relaybtn .assigned.spare { color: var(--muted); font-style: italic; }
+  .relaybtn .lamp {
+    position: absolute; top: 14px; right: 14px; width: 14px; height: 14px; border-radius: 50%;
+    background: #33414c; box-shadow: inset 0 0 0 1px #0006;
+  }
+  .relaybtn.on .lamp { background: var(--good); box-shadow: 0 0 10px var(--good); }
+  .relaybtn.pressed { background: var(--accent); border-color: var(--accent); color: #06192a; }
+  .relaybtn.pressed .port, .relaybtn.pressed .assigned.spare { color: #06192a; }
+  .relaybtn.failed { border-color: var(--bad); }
+  .relaybtn:disabled { opacity: .35; cursor: not-allowed; }
+</style>
+<script src="/i18n.js"></script>
+</head>
+<body>
+
+<div class="banner">
+  <h1 class="banner-title" id="bannerTitle">Hydrogen Booster</h1>
+  <img src="/images/logo.png" alt="Logo" class="banner-logo">
+</div>
+
+<header>
+  <h1 data-i18n="relays_page_title">Relay Test</h1>
+  <nav>
+    <a href="/operator.html">&larr; <span data-i18n="nav_dashboard">Dashboard</span></a>
+    <a href="/manual.html" data-i18n="nav_manual">Manual Control</a>
+    <a href="/diagnostics.html" data-i18n="nav_diagnostics">Diagnostics</a>
+    <a href="/admin.html" data-i18n="nav_admin">Admin / Config</a>
+    <div id="sourcePill" class="mode-pill">--</div>
+    <div id="modePill" class="mode-pill">--</div>
+  </nav>
+</header>
+
+<main>
+
+  <div class="card">
+    <h2 data-i18n="manual_mode_label">Manual Control</h2>
+    <div class="control-row">
+      <button class="primary" id="enableBtn" onclick="toggleManual(true)" data-i18n="manual_enable_btn">Enable Manual Control</button>
+      <button class="danger" id="disableBtn" onclick="toggleManual(false)" style="display:none;" data-i18n="manual_disable_btn">Disable Manual Control</button>
+    </div>
+    <p class="muted" data-i18n="relays_hint">The relays can only be operated with manual control enabled, which also stops an automatic fill from starting. Disabling manual control opens every relay held here and returns the valves to their safe defaults.</p>
+    <div class="error" id="relayError"></div>
+  </div>
+
+  <div class="card">
+    <h2 data-i18n="relays_outputs">Relay Outputs</h2>
+    <div class="relay-grid" id="relayGrid"></div>
+    <p class="muted" data-i18n="relays_hold_hint">Press and hold a button to close its relay; release to open it. A relay also opens by itself if this page stops responding.</p>
+  </div>
+
+</main>
+
+<script>
+const PORT_COUNT = 16;
+// The server opens a held relay if its press isn't repeated within a
+// second (see relayTestHoldTimeout in relaytest.go) - repeat well inside
+// that so one slow request doesn't drop the relay.
+const REPEAT_MS = 300;
+
+let manualModeEnabled = false;
+const buttons = [];
+// held[port] is the repeat timer for a button currently held down.
+const held = {};
+// queue[port] chains each port's requests, so a release can never
+// overtake the press before it on the way to the server.
+const queue = {};
+
+function valveLabel(name) {
+  const keys = {
+    'Valve1A(dir)': 'diag_valve_s1_dir', 'Valve1B(pulse)': 'diag_valve_s1_pulse',
+    'Valve2A(dir)': 'diag_valve_s2_dir', 'Valve2B(pulse)': 'diag_valve_s2_pulse',
+    'VentValve': 'diag_valve_vent', 'Pump1': 'diag_valve_pump1', 'Pump2': 'diag_valve_pump2',
+    'VentFan': 'diag_valve_vent_fan', 'CoolingFan': 'diag_valve_cooling_fan',
+    'H2Input': 'diag_valve_h2_input', 'H2Output700': 'diag_valve_h2_out700',
+    'H2Output350': 'diag_valve_h2_out350',
+  };
+  return keys[name] ? t(keys[name]) : name;
+}
+
+function showError(text) {
+  document.getElementById('relayError').textContent = text;
+}
+
+function send(port, on) {
+  const run = async () => {
+    try {
+      const res = await fetch('/api/relaytest', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({port, on}),
+      });
+      if (!res.ok) {
+        const msg = await responseErrorText(res);
+        showError(t('relays_relay_n').replace('{n}', port + 1) + ': ' + msg);
+        buttons[port].classList.add('failed');
+        // A refused press won't succeed by repeating it - stop.
+        if (on) stopRepeat(port);
+      } else if (on) {
+        buttons[port].classList.remove('failed');
+      }
+    } catch (e) {
+      // network hiccup - the next repeat (or the server's dead-man) settles it
+    }
+  };
+  queue[port] = (queue[port] || Promise.resolve()).then(run);
+  return queue[port];
+}
+
+function stopRepeat(port) {
+  if (held[port]) {
+    clearInterval(held[port]);
+    delete held[port];
+  }
+}
+
+function press(port) {
+  if (held[port] || !manualModeEnabled) return;
+  showError('');
+  buttons[port].classList.add('pressed');
+  send(port, true);
+  held[port] = setInterval(() => send(port, true), REPEAT_MS);
+}
+
+function release(port) {
+  const wasHeld = !!held[port];
+  stopRepeat(port);
+  buttons[port].classList.remove('pressed');
+  if (wasHeld) send(port, false);
+}
+
+function releaseAll() {
+  for (const port of Object.keys(held)) release(Number(port));
+}
+
+function buildGrid() {
+  const grid = document.getElementById('relayGrid');
+  for (let port = 0; port < PORT_COUNT; port++) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'relaybtn';
+    btn.disabled = true;
+    btn.innerHTML = '<span class="lamp"></span><span class="num"></span>' +
+      '<span class="port"></span><span class="assigned spare"></span>';
+    btn.querySelector('.num').textContent = t('relays_relay_n').replace('{n}', port + 1);
+    btn.querySelector('.port').textContent = t('relays_port_n').replace('{n}', port);
+    btn.querySelector('.assigned').textContent = t('relays_spare');
+
+    // Pointer capture keeps the press tied to this pointer until it
+    // lifts, so a finger drifting off the button doesn't drop the relay
+    // - the relay opens when the touch or mouse button is released.
+    btn.addEventListener('pointerdown', (e) => {
+      if (btn.disabled || e.button > 0) return;
+      e.preventDefault();
+      btn.setPointerCapture(e.pointerId);
+      press(port);
+    });
+    btn.addEventListener('pointerup', () => release(port));
+    btn.addEventListener('pointercancel', () => release(port));
+    btn.addEventListener('lostpointercapture', () => release(port));
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    grid.appendChild(btn);
+    buttons.push(btn);
+  }
+}
+
+// Last-resort failsafe for a press whose pointerup never reaches us.
+window.addEventListener('blur', releaseAll);
+window.addEventListener('pagehide', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+
+function updateModeUI() {
+  document.getElementById('enableBtn').style.display = manualModeEnabled ? 'none' : '';
+  document.getElementById('disableBtn').style.display = manualModeEnabled ? '' : 'none';
+  const pill = document.getElementById('modePill');
+  pill.textContent = manualModeEnabled ? t('manual_mode_on') : t('manual_mode_off');
+  pill.style.background = manualModeEnabled ? 'var(--warn)' : '#26323b';
+  pill.style.color = manualModeEnabled ? '#2a1e00' : 'var(--text)';
+  for (const btn of buttons) btn.disabled = !manualModeEnabled;
+  if (!manualModeEnabled) releaseAll();
+}
+
+async function toggleManual(enable) {
+  showError('');
+  releaseAll();
+  try {
+    const res = await fetch('/api/manual/enable', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({enable}),
+    });
+    if (!res.ok) showError(t('manual_failed') + ' ' + await responseErrorText(res));
+  } catch (e) {
+    showError(t('manual_failed') + ' ' + e);
+  }
+  poll();
+}
+
+async function poll() {
+  try {
+    const res = await fetch('/api/relaytest');
+    if (!res.ok) return;
+    const s = await res.json();
+    manualModeEnabled = !!s.manualMode;
+    updateModeUI();
+
+    const src = document.getElementById('sourcePill');
+    src.textContent = s.live ? t('common_live') : t('common_simulation');
+    src.style.background = s.live ? 'var(--good)' : '#26323b';
+    src.style.color = s.live ? '#05210f' : 'var(--text)';
+
+    for (const p of s.ports || []) {
+      const btn = buttons[p.port];
+      if (!btn) continue;
+      btn.classList.toggle('on', !!p.on);
+      const a = btn.querySelector('.assigned');
+      a.textContent = p.assigned ? valveLabel(p.assigned) : t('relays_spare');
+      a.classList.toggle('spare', !p.assigned);
+      btn.title = p.error || '';
+    }
+  } catch (e) {
+    // keep last known state showing
+  }
+}
+
+initI18n().then(() => {
+  document.title = t('relays_page_title');
+  buildGrid();
+  poll();
+  setInterval(poll, 400);
+});
+</script>
+
+</body>
+</html>

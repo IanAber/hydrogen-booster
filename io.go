@@ -337,6 +337,15 @@ type RunnableIO interface {
 	SetRunning(running bool)
 }
 
+// RelayPortIO is an optional capability an IO implementation can
+// support: driving a relay output by its expander port number rather
+// than by valve, for the relay test page's spare (unassigned) ports -
+// see Controller.RelayTestSet. CompositeIO implements it.
+type RelayPortIO interface {
+	SetRelayPort(port int, on bool) error
+	RelayPortState(port int) (bool, error)
+}
+
 // FlowMeterIO is an optional capability an IO implementation can
 // support: a real mass flow totalizer. SimulatedIO does NOT implement
 // this - Controller type-asserts for it (mirroring setIORunning's

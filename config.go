@@ -169,6 +169,11 @@ type RelayChannelConfig struct {
 // (see allRelays in controller.go) - one MCP23017 port slot per output.
 const RelayChannelCount = 12
 
+// RelayPortCount is the number of relay outputs on the MCP23017
+// expander (ports 0-15) - more than RelayChannelCount, so some are
+// spare. The relay test page can drive every one of them.
+const RelayPortCount = 16
+
 // RelayModuleConfig configures the MCP23017 relay outputs, addressed via
 // the kernel gpiochip character device (e.g. /dev/gpiochip16).
 type RelayModuleConfig struct {

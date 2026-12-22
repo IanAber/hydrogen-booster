@@ -1,5 +1,10 @@
 package main
 
+import (
+	"fmt"
+	"sync"
+)
+
 // CompositeIO layers the real driver modules (PressureModule for the CAN
 // pressure input module, TemperatureModule for the DS18B20 1-Wire
 // sensors, RelayModule for the MCP23017 relay outputs) over a base IO
@@ -15,6 +20,11 @@ type CompositeIO struct {
 	dim  *DigitalInputModule
 	lm   *LedModule
 	fm   *FlowModule
+
+	// simPorts holds the simulated state of relay ports driven by port
+	// number (see SetRelayPort) while the relay module isn't live.
+	simMu    sync.Mutex
+	simPorts [RelayPortCount]bool
 }
 
 func NewCompositeIO(base IO, pm *PressureModule, tm *TemperatureModule, rm *RelayModule, dim *DigitalInputModule, lm *LedModule, fm *FlowModule) *CompositeIO {
@@ -141,4 +151,35 @@ func (c *CompositeIO) ReadFlowTotalKg() (float64, error) {
 func (c *CompositeIO) ResetFlowTotal() error {
 	_, err := c.fm.ResetTotal()
 	return err
+}
+
+// SetRelayPort implements RelayPortIO: drives one relay expander port
+// directly - the real line when the relay module is live, an in-memory
+// simulated port otherwise. It's meant for ports with no valve assigned;
+// an assigned port should go through SetRelay so the simulated model
+// and every reader of that valve's state stay in step.
+func (c *CompositeIO) SetRelayPort(port int, on bool) error {
+	if port < 0 || port >= RelayPortCount {
+		return fmt.Errorf("port %d is out of range 0-%d", port, RelayPortCount-1)
+	}
+	if handled, err := c.rm.SetPort(port, on); handled {
+		return err
+	}
+	c.simMu.Lock()
+	c.simPorts[port] = on
+	c.simMu.Unlock()
+	return nil
+}
+
+// RelayPortState implements RelayPortIO, the read side of SetRelayPort.
+func (c *CompositeIO) RelayPortState(port int) (bool, error) {
+	if port < 0 || port >= RelayPortCount {
+		return false, fmt.Errorf("port %d is out of range 0-%d", port, RelayPortCount-1)
+	}
+	if on, handled, err := c.rm.PortState(port); handled {
+		return on, err
+	}
+	c.simMu.Lock()
+	defer c.simMu.Unlock()
+	return c.simPorts[port], nil
 }
