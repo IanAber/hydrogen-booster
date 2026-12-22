@@ -17,6 +17,21 @@ Then open `http://localhost:8080`. By default the program drives a
 can exercise the whole sequence — including the 700 bar vent cycle — with
 no hardware attached.
 
+## Version number
+
+The version (`MAJOR.MINOR.PATCH`) lives in the `VERSION` file, is
+compiled into the binary, and shows in the footer of every page and in
+the journal at startup. A git pre-commit hook bumps `PATCH` on every
+commit. Turn the hook on once per clone:
+
+```
+git config core.hooksPath .githooks
+```
+
+Change `MAJOR`/`MINOR` by editing `VERSION` by hand. The next commit
+then bumps `PATCH` from whatever you set, so set `PATCH` one below the
+number you want.
+
 ## How the control logic maps to your description
 
 - **`stage.go`** implements one reciprocating hydraulic ram (used once for

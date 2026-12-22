@@ -35,6 +35,7 @@ func main() {
 	historyRetentionDays := flag.Int("history-retention-days", 30,
 		"how many days of history to keep before older rows are pruned")
 	flag.Parse()
+	log.Printf("Hydrogen booster version %s", Version())
 	setupLogging()
 
 	adminAuth, err := LoadOrCreateAdminAuth(*adminPasswordFile)

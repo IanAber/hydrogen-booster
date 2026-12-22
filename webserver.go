@@ -51,7 +51,7 @@ func (w *WebServer) serveStatic(name string) http.HandlerFunc {
 //
 //   - Public-from-anywhere: the customer screen (index.html) and the
 //     job-control API it needs (status/start/stop), plus shared static
-//     assets (i18n.js, images/*) every page - including the staff ones -
+//     assets (i18n.js, version.js, images/*) every page - including the staff ones -
 //     loads.
 //   - Public-from-localhost-only, auth required otherwise: the same
 //     customer screen's API when reached over the network rather than
@@ -85,6 +85,8 @@ func (w *WebServer) ListenAndServe() error {
 	// name (never the list) - safe to leave at the same access tier as
 	// start/stop, which is what actually enforces the allow-list anyway.
 	mux.HandleFunc("/api/lookup-code", w.requireAuthUnlessLocal(w.handleLookupCode))
+	// The version number every page shows in its footer (see version.js).
+	mux.HandleFunc("/api/version", w.requireAuthUnlessLocal(w.handleVersion))
 
 	// Staff-only pages and APIs: always require the admin login.
 	mux.HandleFunc("/operator.html", w.requireAuth(w.serveStatic("operator.html")))
@@ -239,6 +241,16 @@ func (w *WebServer) handleManualPump(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rw.WriteHeader(http.StatusOK)
+}
+
+// handleVersion reports this build's version number - see version.go.
+func (w *WebServer) handleVersion(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(rw, "GET required", http.StatusMethodNotAllowed)
+		return
+	}
+	rw.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(rw).Encode(map[string]string{"version": Version()})
 }
 
 type relayTestRequest struct {

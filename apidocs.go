@@ -54,6 +54,11 @@ var apiDocs = []apiEndpointDoc{
 		Response: `{"valves":[{"name":"Valve1A(dir)","on":false,"ok":true}], "sensors":[{"name":"OutputTemp","kind":"temp","value":30.1,"ok":true}], "digitalInputs":[{"name":"HydraulicOilLevel","high":false,"ok":true}]}`,
 	},
 	{
+		Method: "GET", Path: "/api/version", Auth: authPublicLocal,
+		Summary:  "This build's version number (MAJOR.MINOR.PATCH; PATCH goes up with every commit), shown in every page's footer.",
+		Response: `{"version":"1.0.31"}`,
+	},
+	{
 		Method: "POST", Path: "/api/clearfault", Auth: authStaff,
 		Summary: "Acknowledge and clear a fault, returning to idle. No request body.",
 	},

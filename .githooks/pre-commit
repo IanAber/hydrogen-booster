@@ -1,0 +1,29 @@
+#!/bin/sh
+# Bumps the last (patch) number of VERSION on every commit and adds the
+# change to the commit being made, so each commit has its own version.
+# Enable once per clone with:
+#   git config core.hooksPath .githooks
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+file="$root/VERSION"
+
+current=$(tr -d ' \r\n' < "$file")
+case "$current" in
+    *[!0-9.]* | *..* | .* | *.)
+        echo "pre-commit: VERSION '$current' is not MAJOR.MINOR.PATCH" >&2
+        exit 1
+        ;;
+esac
+IFS=. read -r major minor patch extra <<EOV
+$current
+EOV
+if [ -z "${patch:-}" ] || [ -n "${extra:-}" ]; then
+    echo "pre-commit: VERSION '$current' is not MAJOR.MINOR.PATCH" >&2
+    exit 1
+fi
+
+next="$major.$minor.$((patch + 1))"
+printf '%s\n' "$next" > "$file"
+git add "$file"
+echo "Version $next"
