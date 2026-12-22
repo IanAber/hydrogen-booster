@@ -11,7 +11,6 @@ fi
 set -eu
 
 BIN="hydrogen-booster"
-SERVICE_USER="egadmin"
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SERVICE_NAME="hydrogen-booster.service"
 SERVICE_SRC="$PROJECT_DIR/systemd/$SERVICE_NAME"
@@ -29,12 +28,20 @@ if [ ! -x "$BINARY" ]; then
     exit 1
 fi
 
+# The unit file is owned by the installer: replaced whenever it differs
+# from this build's copy, keeping the old one alongside as .bak in case
+# it had local edits.
 if [ ! -f "$SERVICE_DST" ]; then
     echo "Installing $SERVICE_NAME to $SERVICE_DST"
     cp "$SERVICE_SRC" "$SERVICE_DST"
     systemctl daemon-reload
+elif ! cmp -s "$SERVICE_SRC" "$SERVICE_DST"; then
+    echo "Updating $SERVICE_DST (previous version saved as $SERVICE_DST.bak)"
+    cp "$SERVICE_DST" "$SERVICE_DST.bak"
+    cp "$SERVICE_SRC" "$SERVICE_DST"
+    systemctl daemon-reload
 else
-    echo "$SERVICE_DST already exists - leaving it as-is"
+    echo "$SERVICE_DST is up to date"
 fi
 
 # Persistent journal, so the service's log (faults, sensor failures,
@@ -69,14 +76,6 @@ else
     echo "$JOURNALD_DROPIN is up to date"
 fi
 
-# The admin screen's System Log page runs journalctl as the service
-# user, which needs the systemd-journal group to read system journal
-# entries. Takes effect when the service is restarted below.
-if ! id -nG "$SERVICE_USER" | tr ' ' '\n' | grep -qx systemd-journal; then
-    echo "Adding $SERVICE_USER to the systemd-journal group (for the System Log page)"
-    usermod -aG systemd-journal "$SERVICE_USER"
-fi
-
 systemctl enable "$SERVICE_NAME"
 systemctl stop "$SERVICE_NAME" 2>/dev/null || true
 
@@ -91,7 +90,7 @@ mkdir -p "$CONFIG_DIR"
 if [ ! -f "$CONFIG_DST" ]; then
     cp "$CONFIG_SRC" "$CONFIG_DST"
 fi
-chown -R "$SERVICE_USER:$SERVICE_USER" "$CONFIG_DIR"
+chown -R root:root "$CONFIG_DIR"
 
 cp "$BINARY" "$BIN_DST"
 chmod +x "$BIN_DST"

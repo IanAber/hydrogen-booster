@@ -36,8 +36,8 @@ var logRanges = map[string]string{
 // for warning priority and above only. Streamed straight from
 // journalctl rather than buffered, so even a long history doesn't sit
 // in memory; closing the page cancels the request, which kills
-// journalctl. The service user needs to be in the systemd-journal
-// group to read it (install.sh sets that up).
+// journalctl. The service runs as root (see
+// systemd/hydrogen-booster.service), which can read the whole journal.
 func (w *WebServer) handleLog(rw http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(rw, "GET required", http.StatusMethodNotAllowed)
