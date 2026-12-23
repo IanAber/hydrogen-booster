@@ -34,7 +34,7 @@
   }
   header h1 { font-size: 18px; margin: 0; font-weight: 600; }
   .controls { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 13px; }
-  .controls select, .controls button {
+  .controls select, .controls button, .controls input[type=number] {
     background: var(--panel2); color: var(--text); border: 1px solid var(--border);
     border-radius: 6px; padding: 6px 10px; font-size: 13px;
   }
@@ -42,6 +42,7 @@
   .controls button:hover { border-color: var(--accent); }
   .controls label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
   .controls input[type=checkbox] { accent-color: var(--accent); }
+  .controls input[type=number] { width: 7em; }
   #status { color: var(--muted); font-size: 13px; padding: 8px 24px; }
   #log {
     flex: 1; overflow: auto; margin: 0 24px 16px; padding: 8px 0;
@@ -69,6 +70,17 @@
 <header>
   <h1 data-i18n="log_page_title">System Log</h1>
   <div class="controls">
+    <label><span data-i18n="log_lines">Lines</span>
+      <select id="lines" onchange="linesChanged()">
+        <option value="100">100</option>
+        <option value="500" selected>500</option>
+        <option value="1000">1,000</option>
+        <option value="5000">5,000</option>
+        <option value="all" data-i18n="log_lines_all">All</option>
+        <option value="custom" data-i18n="log_lines_custom">Custom...</option>
+      </select>
+      <input type="number" id="customLines" min="1" step="1" value="500" style="display:none;" onchange="loadLog()">
+    </label>
     <select id="range" onchange="loadLog()">
       <option value="all" data-i18n="log_range_all">All</option>
       <option value="7d" data-i18n="log_range_7d">Last 7 days</option>
@@ -96,7 +108,26 @@ function severity(prio) {
 
 let loading = false;
 
-// loadLog fetches the whole selected range and renders it oldest
+// linesValue is the lines param for /api/log: the chosen preset, "all",
+// or the custom number (falling back to 500 if it isn't a positive
+// whole number).
+function linesValue() {
+  const sel = document.getElementById('lines').value;
+  if (sel !== 'custom') return sel;
+  const n = parseInt(document.getElementById('customLines').value, 10);
+  return n > 0 ? String(n) : '500';
+}
+
+function linesChanged() {
+  const custom = document.getElementById('lines').value === 'custom';
+  const input = document.getElementById('customLines');
+  input.style.display = custom ? '' : 'none';
+  if (custom) input.focus();
+  loadLog();
+}
+
+// loadLog fetches the newest entries of the selected range (as many as
+// the Lines control says) and renders them oldest
 // first, scrolled to the newest entry at the bottom. Built with
 // textContent throughout - log messages can include raw driver/OS
 // error strings, which must never be parsed as HTML.
@@ -108,7 +139,7 @@ async function loadLog() {
   const atBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 40;
   status.textContent = t('log_loading');
   try {
-    const params = new URLSearchParams({ range: document.getElementById('range').value });
+    const params = new URLSearchParams({ lines: linesValue(), range: document.getElementById('range').value });
     if (document.getElementById('problems').checked) params.set('problems', '1');
     const res = await fetch('/api/log?' + params);
     const text = await res.text();

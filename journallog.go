@@ -17,6 +17,26 @@ import (
 // shows - see systemd/hydrogen-booster.service.
 const journalUnit = "hydrogen-booster.service"
 
+// defaultLogLines is how many of the newest entries /api/log returns
+// when no lines param is given - the log page's default too.
+const defaultLogLines = 500
+
+// parseLogLines reads /api/log's lines param: a positive number of
+// newest entries, or "all" (returned as 0) for no limit.
+func parseLogLines(q string) (int, error) {
+	switch q {
+	case "":
+		return defaultLogLines, nil
+	case "all":
+		return 0, nil
+	}
+	n, err := strconv.Atoi(q)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("lines must be a positive number or \"all\"")
+	}
+	return n, nil
+}
+
 // logRanges maps the log page's range choices to journalctl --since
 // values; "" (all) passes no --since at all.
 var logRanges = map[string]string{
@@ -32,8 +52,9 @@ var logRanges = map[string]string{
 //
 //	<local time "2006-01-02 15:04:05">\t<syslog priority 0-7>\t<message>
 //
-// Query params: range (all|today|24h|7d, default all) and problems=1
-// for warning priority and above only. Streamed straight from
+// Query params: lines (how many of the newest matching entries, or
+// "all"; default defaultLogLines), range (all|today|24h|7d, default
+// all) and problems=1 for warning priority and above only. Streamed straight from
 // journalctl rather than buffered, so even a long history doesn't sit
 // in memory; closing the page cancels the request, which kills
 // journalctl. The service runs as root (see
@@ -48,6 +69,11 @@ func (w *WebServer) handleLog(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "range must be all, today, 24h or 7d", http.StatusBadRequest)
 		return
 	}
+	lines, err := parseLogLines(r.URL.Query().Get("lines"))
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusBadRequest)
+		return
+	}
 	path, err := exec.LookPath("journalctl")
 	if err != nil {
 		http.Error(rw, "journalctl is not available on this system - the log is only viewable on the device itself, where the service runs under systemd", http.StatusServiceUnavailable)
@@ -57,6 +83,9 @@ func (w *WebServer) handleLog(rw http.ResponseWriter, r *http.Request) {
 	args := []string{"-u", journalUnit, "--no-pager", "-o", "json", "--output-fields=MESSAGE,PRIORITY"}
 	if since != "" {
 		args = append(args, "--since", since)
+	}
+	if lines > 0 {
+		args = append(args, "-n", strconv.Itoa(lines))
 	}
 	if q := r.URL.Query().Get("problems"); q == "1" || q == "true" {
 		args = append(args, "-p", "warning")

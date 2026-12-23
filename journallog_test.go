@@ -63,7 +63,7 @@ func TestHandleLogRunsJournalctlForThisUnit(t *testing.T) {
 		t.Errorf("body = %q", rec.Body.String())
 	}
 	args, _ := os.ReadFile(argsFile)
-	for _, want := range []string{"-u hydrogen-booster.service", "-o json", "--since -24h", "-p warning"} {
+	for _, want := range []string{"-u hydrogen-booster.service", "-o json", "--since -24h", "-p warning", "-n 500"} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("journalctl args %q missing %q", args, want)
 		}
@@ -85,5 +85,40 @@ func TestHandleLogWithoutJournalctl(t *testing.T) {
 	(&WebServer{}).handleLog(rec, httptest.NewRequest(http.MethodGet, "/api/log", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503", rec.Code)
+	}
+}
+
+func TestHandleLogLines(t *testing.T) {
+	for _, tc := range []struct {
+		query, want, notWant string
+	}{
+		{"lines=50", "-n 50", ""},
+		{"lines=all", "", "-n "},
+		{"", "-n 500", ""},
+	} {
+		argsFile := fakeJournalctl(t)
+		rec := httptest.NewRecorder()
+		(&WebServer{}).handleLog(rec, httptest.NewRequest(http.MethodGet, "/api/log?"+tc.query, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%q: status = %d", tc.query, rec.Code)
+		}
+		args, _ := os.ReadFile(argsFile)
+		if tc.want != "" && !strings.Contains(string(args), tc.want) {
+			t.Errorf("%q: journalctl args %q missing %q", tc.query, args, tc.want)
+		}
+		if tc.notWant != "" && strings.Contains(string(args), tc.notWant) {
+			t.Errorf("%q: journalctl args %q should not contain %q", tc.query, args, tc.notWant)
+		}
+	}
+}
+
+func TestHandleLogRejectsBadLines(t *testing.T) {
+	fakeJournalctl(t)
+	for _, q := range []string{"0", "-5", "lots"} {
+		rec := httptest.NewRecorder()
+		(&WebServer{}).handleLog(rec, httptest.NewRequest(http.MethodGet, "/api/log?lines="+q, nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("lines=%s: status = %d, want 400", q, rec.Code)
+		}
 	}
 }

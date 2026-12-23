@@ -172,7 +172,7 @@ var apiDocs = []apiEndpointDoc{
 	{
 		Method: "GET", Path: "/api/log", Auth: authStaff,
 		Summary:  "This service's systemd journal entries (journalctl -u hydrogen-booster), oldest first, streamed as plain text - one entry per line. Only available on the device itself (503 where journalctl isn't installed).",
-		Request:  "query params: range (all|today|24h|7d, default all), problems=1 for warning priority and above only",
+		Request:  "query params: lines (the newest N matching entries, or all; default 500), range (all|today|24h|7d, default all), problems=1 for warning priority and above only",
 		Response: "text/plain lines: <local time>\t<syslog priority 0-7, 3=error 4=warning 6=info>\t<message>",
 	},
 }
