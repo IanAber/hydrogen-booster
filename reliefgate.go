@@ -21,8 +21,17 @@ type reliefGateIO struct {
 	live *LiveConfig
 
 	mu         sync.Mutex
+	bypass     bool // relay test mode: every command passes straight through
 	pumpOn     [2]bool
 	reliefWant map[RelayOutput]bool
+}
+
+// setBypass turns the gate off (true) for relay test mode, where every
+// relay follows its button. Pump states are still tracked meanwhile.
+func (g *reliefGateIO) setBypass(on bool) {
+	g.mu.Lock()
+	g.bypass = on
+	g.mu.Unlock()
 }
 
 func newReliefGateIO(live *LiveConfig, io IO) *reliefGateIO {
@@ -41,6 +50,14 @@ func (g *reliefGateIO) reliefRelays() [2]RelayOutput {
 func (g *reliefGateIO) SetRelay(r RelayOutput, on bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.bypass {
+		for i, p := range stagePump {
+			if r == p {
+				g.pumpOn[i] = on
+			}
+		}
+		return g.IO.SetRelay(r, on)
+	}
 	relief := g.reliefRelays()
 	for i := range relief {
 		if r == relief[i] {
@@ -59,18 +76,4 @@ func (g *reliefGateIO) SetRelay(r RelayOutput, on bool) error {
 		}
 	}
 	return g.IO.SetRelay(r, on)
-}
-
-// reliefBlocked reports whether r is a stage's relief relay whose pump
-// is currently off, so energising it would be refused.
-func (g *reliefGateIO) reliefBlocked(r RelayOutput) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	relief := g.reliefRelays()
-	for i := range relief {
-		if r == relief[i] {
-			return !g.pumpOn[i]
-		}
-	}
-	return false
 }

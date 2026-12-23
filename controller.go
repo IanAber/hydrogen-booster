@@ -62,6 +62,7 @@ type Status struct {
 	StartedAt    *time.Time    `json:"startedAt,omitempty"`
 	ElapsedSec   float64       `json:"elapsedSec"`
 	ManualMode   bool          `json:"manualMode"`
+	TestMode     bool          `json:"testMode"` // relay test mode - see Controller.SetTestMode
 	Nozzles      NozzleStatus  `json:"nozzles"`
 	// TempSensorLockout/PressureSensorLockout are set while a fault on
 	// that kind of sensor is latched: delivery stays unavailable until
@@ -151,6 +152,10 @@ type Controller struct {
 	// deadline of a relay the relay test page is holding closed - see
 	// relaytest.go.
 	relayTestHeld map[int]time.Time
+
+	// testMode is set by SetTestMode, from the relay test page: every
+	// relay follows its button there, with nothing else driving them.
+	testMode bool
 
 	// ventStartedAt is when the current PhaseVenting began (for its
 	// log). ventStage is how far the post-fill vent has stepped down -
@@ -503,6 +508,9 @@ func (c *Controller) motorOverCurrentTripped() error {
 //     it stops. A failed oil temperature read holds the temperature
 //     demand at its last state rather than guessing either way.
 func (c *Controller) tickFans(now time.Time) {
+	if c.TestMode() {
+		return // relay test mode: the fans follow the test page's buttons
+	}
 	p1, _ := c.io.RelayState(Pump1)
 	p2, _ := c.io.RelayState(Pump2)
 	anyPumpOn := p1 || p2
@@ -544,12 +552,8 @@ func (c *Controller) tickFans(now time.Time) {
 	c.setFan(CoolingFan, anyPumpOn || hot)
 }
 
-// setFan drives a fan relay for tickFans, unless the relay test page is
-// holding it closed - otherwise every tick would undo the test.
+// setFan drives a fan relay for tickFans.
 func (c *Controller) setFan(r RelayOutput, on bool) {
-	if c.relayTestHolding(r) {
-		return
-	}
 	_ = c.io.SetRelay(r, on)
 }
 
@@ -590,7 +594,9 @@ func (c *Controller) raiseFaultKey(key string, m Message) {
 	c.phase = PhaseFault
 	c.mu.Unlock()
 	logErrorf("FAULT: %s", m.Text)
-	if !already {
+	// In relay test mode the relays follow the test page's buttons only:
+	// the fault is recorded, but switches nothing.
+	if !already && !c.TestMode() {
 		c.stages.Stop()
 		c.closeHydrogenValves()
 		_ = c.io.SetRelay(VentValve, false)
@@ -626,6 +632,9 @@ func (c *Controller) Start(job JobRequest) error {
 	defer c.mu.Unlock()
 	if c.manualMode {
 		return msgErr("manual_blocks_start", nil, "cannot start an automatic job while manual piston control is enabled")
+	}
+	if c.testMode {
+		return msgErr("test_mode_blocks_start", nil, "cannot start an automatic job while relay test mode is enabled")
 	}
 	if temp, pressure := c.sensorLockoutLocked(); temp {
 		return msgErr("temp_sensor_lockout", nil, "delivery is unavailable after a temperature sensor fault - an operator must clear the fault first")
@@ -957,6 +966,10 @@ func (c *Controller) SetManualMode(enable bool) error {
 		c.mu.Unlock()
 		return msgErr("manual_blocked_by_job", nil, "cannot enable manual control while a job is running")
 	}
+	if enable && c.testMode {
+		c.mu.Unlock()
+		return msgErr("manual_blocked_by_test_mode", nil, "cannot enable manual control while relay test mode is enabled")
+	}
 	c.manualMode = enable
 	// Clear any pending reverse-delay close in the same critical section
 	// as the mode flip, so tickManualJog can never close a relief valve
@@ -964,11 +977,13 @@ func (c *Controller) SetManualMode(enable bool) error {
 	c.manualReverse = [2]manualReverseState{}
 	c.mu.Unlock()
 
-	// Open anything the relay test page is holding first, so the safe
-	// defaults below have the last word (e.g. a relief valve held and
-	// released there still ends up open).
-	c.releaseRelayTest()
+	c.setManualSafeDefaults()
+	return nil
+}
 
+// setManualSafeDefaults drives the manually-controlled outputs to their
+// safe defaults - see SetManualMode.
+func (c *Controller) setManualSafeDefaults() {
 	snap := c.live.Snapshot()
 	for _, cfg := range []StageConfig{snap.Stage1, snap.Stage2} {
 		_ = c.io.SetRelay(cfg.DirRelay, false)
@@ -976,7 +991,6 @@ func (c *Controller) SetManualMode(enable bool) error {
 	}
 	_ = c.io.SetRelay(Pump1, false)
 	_ = c.io.SetRelay(Pump2, false)
-	return nil
 }
 
 // manualStageConfig resolves stage (1 or 2) to its StageConfig, shared
@@ -1334,7 +1348,7 @@ func (c *Controller) tickFinalVent(now time.Time) {
 
 	switch c.phase {
 	case PhaseComplete:
-		if !c.finalVentArmed || c.manualMode || now.Sub(c.lastActivity) < cfg.IdlePeriod || perr != nil {
+		if !c.finalVentArmed || c.manualMode || c.testMode || now.Sub(c.lastActivity) < cfg.IdlePeriod || perr != nil {
 			return
 		}
 		c.finalVentArmed = false
@@ -1570,6 +1584,7 @@ func (c *Controller) Status() Status {
 	faultDetails := append([]FaultRecord{}, c.faults...)
 	frozenMass := c.finalDeliveredMassKg
 	manualMode := c.manualMode
+	testMode := c.testMode
 	tempLockout, pressureLockout := c.sensorLockoutLocked()
 	motorLockout := c.motorOverCurrentLockoutLocked()
 	var started *time.Time
@@ -1613,6 +1628,7 @@ func (c *Controller) Status() Status {
 		Stage2:          s2,
 		VentOpen:        vent, Faults: faults, FaultDetails: faultDetails, StartedAt: started, ElapsedSec: elapsed,
 		ManualMode:            manualMode,
+		TestMode:              testMode,
 		Nozzles:               c.nozzleStatus(),
 		TempSensorLockout:     tempLockout,
 		PressureSensorLockout: pressureLockout,

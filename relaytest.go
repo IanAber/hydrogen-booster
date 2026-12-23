@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"sort"
 	"time"
 )
@@ -8,9 +9,10 @@ import (
 // The relay test page (web/relays.html) lets an operator actuate each of
 // the relay expander's 16 outputs by hand, one hold-to-run button per
 // port: the relay closes while the button is held and opens again when
-// it is released. It is only available in manual mode (see
-// SetManualMode), so the automatic sequencer can never be driving the
-// same relays.
+// it is released. It is only available in relay test mode (see
+// SetTestMode), where every relay follows its button and nothing else -
+// the automatic sequencer, the fan logic, fault shutdowns, the pump
+// start checks or the relief gate (reliefGateIO) - drives them.
 //
 // A held relay is a dead-man hold: the page repeats its press every few
 // hundred milliseconds while the button stays down, and tickRelayTest
@@ -34,6 +36,7 @@ type RelayTestPort struct {
 
 // RelayTestStatus is the relay test page's view of every relay output.
 type RelayTestStatus struct {
+	TestMode   bool            `json:"testMode"`
 	ManualMode bool            `json:"manualMode"`
 	Live       bool            `json:"live"` // driving the real relay module, not the simulator
 	Ports      []RelayTestPort `json:"ports"`
@@ -42,11 +45,9 @@ type RelayTestStatus struct {
 // RelayTestSet closes (on=true) or opens (on=false) one relay output
 // from the relay test page, by expander port number (0-15).
 //
-// A press (on=true) needs manual mode. The first press of a port closes
-// its relay; repeats while it's held only extend the dead-man deadline,
-// and never re-close a relay something else (such as an emergency stop)
-// has opened in the meantime. Closing a pump motor's relay is refused
-// while faulted or while a sensor is not ready, as on the manual page.
+// A press (on=true) needs relay test mode. The first press of a port
+// closes its relay; repeats while it's held only extend the dead-man
+// deadline. No fault, sensor or interlock check applies.
 //
 // A release (on=false) opens the relay only if the relay test page is
 // holding it, so a stray release never touches a relay the controller
@@ -71,8 +72,8 @@ func (c *Controller) relayTestSetAt(port int, on bool, now time.Time) error {
 		return c.setRelayPort(port, false)
 	}
 
-	if !c.ManualMode() {
-		return msgErr("manual_not_enabled", nil, "manual control is not enabled")
+	if !c.TestMode() {
+		return msgErr("test_mode_not_enabled", nil, "relay test mode is not enabled")
 	}
 
 	c.mu.Lock()
@@ -83,14 +84,6 @@ func (c *Controller) relayTestSetAt(port int, on bool, now time.Time) error {
 	}
 	c.mu.Unlock()
 
-	if r, ok := relayAssignedToPort(c.live.Snapshot().RelayModule, port); ok && (r == Pump1 || r == Pump2) {
-		if err := c.pumpStartAllowed(); err != nil {
-			return err
-		}
-	}
-	if r, ok := relayAssignedToPort(c.live.Snapshot().RelayModule, port); ok && c.gate.reliefBlocked(r) {
-		return msgErr("relief_needs_pump", map[string]any{"port": port}, "relay port %d is a relief valve, which only energises while its pump is running", port)
-	}
 	if err := c.setRelayPort(port, true); err != nil {
 		return err
 	}
@@ -105,11 +98,11 @@ func (c *Controller) relayTestSetAt(port int, on bool, now time.Time) error {
 }
 
 // tickRelayTest opens every held relay whose press hasn't been repeated
-// within relayTestHoldTimeout, and every held relay once manual mode is
+// within relayTestHoldTimeout, and every held relay once test mode is
 // off - called once per control-loop tick from Run().
 func (c *Controller) tickRelayTest(now time.Time) {
 	c.mu.Lock()
-	manual := c.manualMode
+	manual := c.testMode
 	var expired []int
 	for port, deadline := range c.relayTestHeld {
 		if !manual || !now.Before(deadline) {
@@ -139,17 +132,56 @@ func (c *Controller) releaseRelayTest() {
 	}
 }
 
-// relayTestHolding reports whether the relay test page is holding r's
-// relay closed - tickFans leaves such a relay alone.
-func (c *Controller) relayTestHolding(r RelayOutput) bool {
-	port, ok := relayPort(c.live.Snapshot().RelayModule, r)
-	if !ok {
-		return false
-	}
+// TestMode reports whether relay test mode is enabled.
+func (c *Controller) TestMode() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, held := c.relayTestHeld[port]
-	return held
+	return c.testMode
+}
+
+// SetTestMode enables or disables relay test mode, for the relay test
+// page. Enabling is refused while a job is running, and leaves manual
+// mode. While enabled, automatic fills and manual control can't start,
+// and every relay follows the test page's buttons alone: tickFans
+// stands back, a fault is recorded but switches nothing off, pumps
+// start without the fault/sensor checks, and the relief gate passes
+// every command through.
+//
+// Both entering and leaving open every relay. Leaving then restores the
+// manual safe defaults (see SetManualMode) and hands the fans back to
+// tickFans.
+func (c *Controller) SetTestMode(enable bool) error {
+	c.mu.Lock()
+	if enable && isActive(c.phase) {
+		c.mu.Unlock()
+		return msgErr("test_mode_blocked_by_job", nil, "cannot enable relay test mode while a job is running")
+	}
+	was := c.testMode
+	if was == enable {
+		c.mu.Unlock()
+		return nil
+	}
+	c.testMode = enable
+	if enable {
+		c.manualMode = false
+		c.manualReverse = [2]manualReverseState{}
+	}
+	c.mu.Unlock()
+
+	c.releaseRelayTest()
+	c.gate.setBypass(enable)
+	for port := 0; port < RelayPortCount; port++ {
+		_ = c.setRelayPort(port, false)
+	}
+	if !enable {
+		c.setManualSafeDefaults()
+	}
+	if enable {
+		log.Printf("Relay test mode enabled")
+	} else {
+		log.Printf("Relay test mode disabled")
+	}
+	return nil
 }
 
 // RelayTestStatus reports every relay output's state for the relay
@@ -157,7 +189,7 @@ func (c *Controller) relayTestHolding(r RelayOutput) bool {
 func (c *Controller) RelayTestStatus() RelayTestStatus {
 	cfg := c.live.Snapshot().RelayModule
 	c.mu.Lock()
-	st := RelayTestStatus{ManualMode: c.manualMode, Live: cfg.LiveEnabled}
+	st := RelayTestStatus{TestMode: c.testMode, ManualMode: c.manualMode, Live: cfg.LiveEnabled}
 	held := make(map[int]bool, len(c.relayTestHeld))
 	for port := range c.relayTestHeld {
 		held[port] = true

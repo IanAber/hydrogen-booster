@@ -102,6 +102,7 @@ func (w *WebServer) ListenAndServe() error {
 	mux.HandleFunc("/api/manual/pump", w.requireAuth(w.handleManualPump))
 	mux.HandleFunc("/api/manual/jog", w.requireAuth(w.handleManualJog))
 	mux.HandleFunc("/api/relaytest", w.requireAuth(w.handleRelayTest))
+	mux.HandleFunc("/api/relaytest/mode", w.requireAuth(w.handleRelayTestMode))
 	mux.HandleFunc("/api/config", w.requireAuthUnlessLocalRead(w.handleConfig))
 	mux.HandleFunc("/api/can/status", w.requireAuth(w.handleCanStatus))
 	mux.HandleFunc("/api/can/sim", w.requireAuth(w.handleCanSim))
@@ -304,6 +305,25 @@ func (w *WebServer) handleRelayTest(rw http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(rw, "GET or POST required", http.StatusMethodNotAllowed)
 	}
+}
+
+// handleRelayTestMode turns relay test mode on or off - see
+// Controller.SetTestMode.
+func (w *WebServer) handleRelayTestMode(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(rw, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	var req manualEnableRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(rw, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if err := w.ctrl.SetTestMode(req.Enable); err != nil {
+		writeError(rw, r, err, http.StatusBadRequest)
+		return
+	}
+	rw.WriteHeader(http.StatusOK)
 }
 
 type manualJogRequest struct {

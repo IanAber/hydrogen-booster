@@ -115,12 +115,12 @@
 <main>
 
   <div class="card">
-    <h2 data-i18n="manual_mode_label">Manual Control</h2>
+    <h2 data-i18n="relays_mode_label">Test Mode</h2>
     <div class="control-row">
-      <button class="primary" id="enableBtn" onclick="toggleManual(true)" data-i18n="manual_enable_btn">Enable Manual Control</button>
-      <button class="danger" id="disableBtn" onclick="toggleManual(false)" style="display:none;" data-i18n="manual_disable_btn">Disable Manual Control</button>
+      <button class="primary" id="enableBtn" onclick="toggleTestMode(true)" data-i18n="relays_enable_btn">Enable Test Mode</button>
+      <button class="danger" id="disableBtn" onclick="toggleTestMode(false)" style="display:none;" data-i18n="relays_disable_btn">Disable Test Mode</button>
     </div>
-    <p class="muted" data-i18n="relays_hint">The relays can only be operated with manual control enabled, which also stops an automatic fill from starting. Disabling manual control opens every relay held here and returns the valves to their safe defaults.</p>
+    <p class="muted" data-i18n="relays_hint">In test mode every relay follows its button alone: the fan logic, fault shutdowns, pump interlocks and the relief valve rule are all suspended, and automatic fills and manual control can't start. Entering and leaving test mode opens every relay; leaving returns the valves to their safe defaults.</p>
     <div class="error" id="relayError"></div>
   </div>
 
@@ -139,7 +139,7 @@ const PORT_COUNT = 16;
 // that so one slow request doesn't drop the relay.
 const REPEAT_MS = 300;
 
-let manualModeEnabled = false;
+let testModeEnabled = false;
 const buttons = [];
 // held[port] is the repeat timer for a button currently held down.
 const held = {};
@@ -217,7 +217,7 @@ function toggleLatch(port) {
     unlatch(port);
     return;
   }
-  if (!manualModeEnabled) return;
+  if (!testModeEnabled) return;
   showError('');
   press(port);
   if (held[port]) setLatched(port, true);
@@ -241,7 +241,7 @@ function pointerDown(port) {
 }
 
 function press(port) {
-  if (held[port] || !manualModeEnabled) return;
+  if (held[port] || !testModeEnabled) return;
   showError('');
   buttons[port].classList.add('pressed');
   send(port, true);
@@ -316,22 +316,22 @@ window.addEventListener('pagehide', releaseAll);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
 function updateModeUI() {
-  document.getElementById('enableBtn').style.display = manualModeEnabled ? 'none' : '';
-  document.getElementById('disableBtn').style.display = manualModeEnabled ? '' : 'none';
+  document.getElementById('enableBtn').style.display = testModeEnabled ? 'none' : '';
+  document.getElementById('disableBtn').style.display = testModeEnabled ? '' : 'none';
   const pill = document.getElementById('modePill');
-  pill.textContent = manualModeEnabled ? t('manual_mode_on') : t('manual_mode_off');
-  pill.style.background = manualModeEnabled ? 'var(--warn)' : '#26323b';
-  pill.style.color = manualModeEnabled ? '#2a1e00' : 'var(--text)';
-  for (const btn of buttons) btn.disabled = !manualModeEnabled;
-  for (const btn of latchButtons) btn.disabled = !manualModeEnabled;
-  if (!manualModeEnabled) releaseAll();
+  pill.textContent = testModeEnabled ? t('relays_mode_on') : t('relays_mode_off');
+  pill.style.background = testModeEnabled ? 'var(--warn)' : '#26323b';
+  pill.style.color = testModeEnabled ? '#2a1e00' : 'var(--text)';
+  for (const btn of buttons) btn.disabled = !testModeEnabled;
+  for (const btn of latchButtons) btn.disabled = !testModeEnabled;
+  if (!testModeEnabled) releaseAll();
 }
 
-async function toggleManual(enable) {
+async function toggleTestMode(enable) {
   showError('');
   releaseAll();
   try {
-    const res = await fetch('/api/manual/enable', {
+    const res = await fetch('/api/relaytest/mode', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({enable}),
     });
@@ -347,7 +347,7 @@ async function poll() {
     const res = await fetch('/api/relaytest');
     if (!res.ok) return;
     const s = await res.json();
-    manualModeEnabled = !!s.manualMode;
+    testModeEnabled = !!s.testMode;
     updateModeUI();
 
     const src = document.getElementById('sourcePill');

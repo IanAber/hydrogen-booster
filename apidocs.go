@@ -84,9 +84,14 @@ var apiDocs = []apiEndpointDoc{
 	},
 	{
 		Method: "GET, POST", Path: "/api/relaytest", Auth: authStaff,
-		Summary:  "Relay test page. GET reports every relay expander output (ports 0-15) with its assigned valve, if any. POST on=true closes one relay (manual mode only; a pump motor's relay is refused while faulted or a sensor is not ready) and must be repeated at least every second while it should stay closed, or it opens again; on=false opens it. A release only affects a relay this endpoint closed.",
+		Summary:  "Relay test page. GET reports every relay expander output (ports 0-15) with its assigned valve, if any. POST on=true closes one relay (relay test mode only; no fault, sensor or interlock check applies) and must be repeated at least every second while it should stay closed, or it opens again; on=false opens it. A release only affects a relay this endpoint closed.",
 		Request:  `{"port":3, "on":true}`,
-		Response: `GET: {"manualMode":true, "live":false, "ports":[{"port":0, "assigned":"Valve1A(dir)", "on":false, "held":false}, ...]}`,
+		Response: `GET: {"testMode":true, "manualMode":false, "live":false, "ports":[{"port":0, "assigned":"Valve1A(dir)", "on":false, "held":false}, ...]}`,
+	},
+	{
+		Method: "POST", Path: "/api/relaytest/mode", Auth: authStaff,
+		Summary: "Enable or disable relay test mode. Enabling is refused while a job is running and turns manual control off. While enabled, automatic fills and manual control can't start and every relay follows the relay test page alone: the fan logic, fault shutdowns, pump start checks and the relief valve gate don't act. Entering and leaving open every relay; leaving then restores the safe defaults.",
+		Request: `{"enable":true}`,
 	},
 	{
 		Method: "GET, POST", Path: "/api/config", Auth: authStaff,

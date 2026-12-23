@@ -217,6 +217,7 @@
     <div class="error" id="errorMsg"></div>
     <div class="error" id="faultMsg" style="white-space:pre-line;"></div>
     <div class="hint" id="manualModeNotice" style="display:none; color:var(--warn);" data-i18n="cust_manual_mode_active">Manual control is active - automatic fills are unavailable.</div>
+    <div class="hint" id="testModeNotice" style="display:none; color:var(--warn);" data-i18n="cust_test_mode_active">Relay test mode is active - automatic fills are unavailable.</div>
   </div>
 
   </div>
@@ -478,6 +479,7 @@ async function lookupCode(code) {
 let jobRunning = false;
 let wasJobRunning = false;
 let manualModeActive = false;
+let testModeActive = false;
 let sensorLockout = false; // a temperature/pressure sensor or motor over-current fault is latched - see Status.TempSensorLockout/PressureSensorLockout/MotorOverCurrentLockout
 
 // Without real mass instrumentation there's nothing to record a
@@ -515,11 +517,12 @@ function updateButtonStates() {
   }
   wasJobRunning = jobRunning;
 
-  const canStart = codeValid() && !jobRunning && !manualModeActive && !sensorLockout && !!activeNozzle();
+  const canStart = codeValid() && !jobRunning && !manualModeActive && !testModeActive && !sensorLockout && !!activeNozzle();
   document.getElementById('startBtn').disabled = !canStart;
   document.getElementById('fillPressureBtn').disabled = !canStart;
   document.getElementById('stopBtn').disabled = !jobRunning;
   document.getElementById('manualModeNotice').style.display = manualModeActive ? '' : 'none';
+  document.getElementById('testModeNotice').style.display = testModeActive ? '' : 'none';
 
   // Lock every other control while a fill is in progress, leaving only
   // Stop available - nozzle, amount, code, etc. shouldn't be changeable
@@ -622,6 +625,7 @@ async function poll() {
 
     jobRunning = !!s.running; // filling, venting or the final vent
     manualModeActive = !!s.manualMode;
+    testModeActive = !!s.testMode;
     // A latched temperature/pressure sensor or motor over-current
     // fault - see Controller.sensorLockoutLocked and
     // Controller.motorOverCurrentLockoutLocked.

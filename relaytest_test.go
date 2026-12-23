@@ -29,19 +29,9 @@ func portOf(t *testing.T, c *Controller, r RelayOutput) int {
 	return port
 }
 
-func TestRelayTestRequiresManualMode(t *testing.T) {
-	c, _ := newRelayTestController(t)
-	if err := c.RelayTestSet(portOf(t, c, VentValve), true); err == nil {
-		t.Fatal("expected a press to be refused outside manual mode")
-	}
-	if on, _ := c.io.RelayState(VentValve); on {
-		t.Error("VentValve closed despite the refusal")
-	}
-}
-
 func TestRelayTestPressAndRelease(t *testing.T) {
 	c, cio := newRelayTestController(t)
-	if err := c.SetManualMode(true); err != nil {
+	if err := c.SetTestMode(true); err != nil {
 		t.Fatal(err)
 	}
 	vent := portOf(t, c, VentValve)
@@ -85,7 +75,7 @@ func TestRelayTestPressAndRelease(t *testing.T) {
 
 func TestRelayTestDeadManTimeout(t *testing.T) {
 	c, _ := newRelayTestController(t)
-	if err := c.SetManualMode(true); err != nil {
+	if err := c.SetTestMode(true); err != nil {
 		t.Fatal(err)
 	}
 	port := portOf(t, c, H2Input)
@@ -111,7 +101,7 @@ func TestRelayTestDeadManTimeout(t *testing.T) {
 
 func TestRelayTestRepeatDoesNotReclose(t *testing.T) {
 	c, _ := newRelayTestController(t)
-	if err := c.SetManualMode(true); err != nil {
+	if err := c.SetTestMode(true); err != nil {
 		t.Fatal(err)
 	}
 	port := portOf(t, c, H2Input)
@@ -139,9 +129,9 @@ func TestRelayTestReleaseIgnoresUnheldPort(t *testing.T) {
 	}
 }
 
-func TestRelayTestLeavingManualModeReleasesHeld(t *testing.T) {
+func TestRelayTestLeavingTestModeReleasesHeld(t *testing.T) {
 	c, cio := newRelayTestController(t)
-	if err := c.SetManualMode(true); err != nil {
+	if err := c.SetTestMode(true); err != nil {
 		t.Fatal(err)
 	}
 	const spare = 15
@@ -150,14 +140,14 @@ func TestRelayTestLeavingManualModeReleasesHeld(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := c.SetManualMode(false); err != nil {
+	if err := c.SetTestMode(false); err != nil {
 		t.Fatal(err)
 	}
 	if on, _ := c.io.RelayState(H2Input); on {
-		t.Error("H2Input should open when manual mode is turned off")
+		t.Error("H2Input should open when test mode is turned off")
 	}
 	if on, _ := cio.RelayPortState(spare); on {
-		t.Error("spare port should open when manual mode is turned off")
+		t.Error("spare port should open when test mode is turned off")
 	}
 	// The pumps are off, so the relief solenoid stays de-energised.
 	if on, _ := c.io.RelayState(Valve1B); on {
@@ -167,7 +157,7 @@ func TestRelayTestLeavingManualModeReleasesHeld(t *testing.T) {
 
 func TestRelayTestFansNotOverridden(t *testing.T) {
 	c, _ := newRelayTestController(t)
-	if err := c.SetManualMode(true); err != nil {
+	if err := c.SetTestMode(true); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.RelayTestSet(portOf(t, c, CoolingFan), true); err != nil {
@@ -179,23 +169,9 @@ func TestRelayTestFansNotOverridden(t *testing.T) {
 	}
 }
 
-func TestRelayTestPumpRefusedWhileFaulted(t *testing.T) {
-	c, _ := newRelayTestController(t)
-	if err := c.SetManualMode(true); err != nil {
-		t.Fatal(err)
-	}
-	c.raiseFault("test fault")
-	if err := c.RelayTestSet(portOf(t, c, Pump1), true); err == nil {
-		t.Error("expected closing a pump relay to be refused while faulted")
-	}
-	if on, _ := c.io.RelayState(Pump1); on {
-		t.Error("Pump1 closed despite the fault")
-	}
-}
-
 func TestRelayTestPortOutOfRange(t *testing.T) {
 	c, _ := newRelayTestController(t)
-	if err := c.SetManualMode(true); err != nil {
+	if err := c.SetTestMode(true); err != nil {
 		t.Fatal(err)
 	}
 	for _, port := range []int{-1, RelayPortCount} {
@@ -205,22 +181,87 @@ func TestRelayTestPortOutOfRange(t *testing.T) {
 	}
 }
 
-func TestRelayTestReliefNeedsPump(t *testing.T) {
+func TestRelayTestRequiresTestMode(t *testing.T) {
 	c, _ := newRelayTestController(t)
 	if err := c.SetManualMode(true); err != nil {
 		t.Fatal(err)
 	}
-	relief := portOf(t, c, Valve1B)
-	if err := c.RelayTestSet(relief, true); err == nil {
-		t.Error("pressing a relief valve with its pump off should be refused")
+	if err := c.RelayTestSet(portOf(t, c, VentValve), true); err == nil {
+		t.Fatal("expected a press to be refused outside test mode, even in manual mode")
 	}
-	if err := c.ManualSetPump(1, true); err != nil {
+	if on, _ := c.io.RelayState(VentValve); on {
+		t.Error("VentValve closed despite the refusal")
+	}
+}
+
+// In test mode every relay follows its button: a pump starts while
+// faulted, and a relief valve energises with its pump off.
+func TestRelayTestIgnoresInterlocks(t *testing.T) {
+	c, _ := newRelayTestController(t)
+	if err := c.SetTestMode(true); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.RelayTestSet(relief, true); err != nil {
+	c.raiseFault("test fault")
+	for _, r := range []RelayOutput{Pump1, Valve2B} {
+		if err := c.RelayTestSet(portOf(t, c, r), true); err != nil {
+			t.Fatalf("%v: %v", r, err)
+		}
+		if on, _ := c.io.RelayState(r); !on {
+			t.Errorf("%v should follow its button in test mode", r)
+		}
+	}
+}
+
+// A fault raised in test mode is recorded but switches nothing off.
+func TestRelayTestFaultSwitchesNothing(t *testing.T) {
+	c, _ := newRelayTestController(t)
+	if err := c.SetTestMode(true); err != nil {
 		t.Fatal(err)
 	}
-	if on, _ := c.io.RelayState(Valve1B); !on {
-		t.Error("Valve1B should energise while Pump1 runs")
+	if err := c.RelayTestSet(portOf(t, c, Pump2), true); err != nil {
+		t.Fatal(err)
+	}
+	c.raiseFault("test fault")
+	if on, _ := c.io.RelayState(Pump2); !on {
+		t.Error("a fault must not open a relay held in test mode")
+	}
+	if st := c.Status(); st.Phase != PhaseFault || !st.TestMode {
+		t.Errorf("fault should still be recorded: phase %v, testMode %v", st.Phase, st.TestMode)
+	}
+}
+
+func TestTestModeBlocksStartAndManual(t *testing.T) {
+	c, _ := newRelayTestController(t)
+	if err := c.SetManualMode(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetTestMode(true); err != nil {
+		t.Fatal(err)
+	}
+	if c.ManualMode() {
+		t.Error("entering test mode should leave manual mode")
+	}
+	if err := c.SetManualMode(true); err == nil {
+		t.Error("manual mode should be refused in test mode")
+	}
+	if err := c.Start(JobRequest{TargetPressureBar: 300, TargetMassKg: 1, Nozzle: Nozzle350}); err == nil {
+		t.Error("a job should be refused in test mode")
+	}
+}
+
+// Entering test mode opens every relay, including ones the controller
+// had closed itself.
+func TestTestModeEntryOpensEverything(t *testing.T) {
+	c, cio := newRelayTestController(t)
+	_ = c.io.SetRelay(CoolingFan, true)
+	_ = cio.SetRelayPort(15, true)
+	if err := c.SetTestMode(true); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := c.io.RelayState(CoolingFan); on {
+		t.Error("CoolingFan should open on entering test mode")
+	}
+	if on, _ := cio.RelayPortState(15); on {
+		t.Error("spare port should open on entering test mode")
 	}
 }
