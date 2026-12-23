@@ -77,6 +77,17 @@
   .relaybtn.pressed { background: var(--accent); border-color: var(--accent); color: #06192a; }
   .relaybtn.pressed .port, .relaybtn.pressed .assigned.spare { color: #06192a; }
   .relaybtn.failed { border-color: var(--bad); }
+  .relaybtn.latched { border-color: var(--warn); box-shadow: inset 0 0 0 2px var(--warn); }
+  .relay-cell { position: relative; display: flex; }
+  .relay-cell .relaybtn { flex: 1; padding-bottom: 44px; }
+  .latchbtn {
+    position: absolute; right: 10px; bottom: 10px; padding: 6px 12px; border-radius: 6px;
+    border: 1px solid var(--warn); background: transparent; color: var(--warn);
+    font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+    cursor: pointer; user-select: none; -webkit-user-select: none;
+  }
+  .latchbtn.active { background: var(--warn); color: #2a1e00; }
+  .latchbtn:disabled { opacity: .35; cursor: not-allowed; }
   .relaybtn:disabled { opacity: .35; cursor: not-allowed; }
 </style>
 <script src="/i18n.js"></script>
@@ -116,7 +127,7 @@
   <div class="card">
     <h2 data-i18n="relays_outputs">Relay Outputs</h2>
     <div class="relay-grid" id="relayGrid"></div>
-    <p class="muted" data-i18n="relays_hold_hint">Press and hold a button to close its relay; release to open it. A relay also opens by itself if this page stops responding.</p>
+    <p class="muted" data-i18n="relays_hold_hint">Press and hold a button to close its relay; release to open it. Use Latch to keep a relay closed without holding it; press Latch or the relay button again to open it. A relay also opens by itself if this page stops responding or is hidden.</p>
   </div>
 
 </main>
@@ -135,6 +146,11 @@ const held = {};
 // queue[port] chains each port's requests, so a release can never
 // overtake the press before it on the way to the server.
 const queue = {};
+// latched[port] is set while a relay is latched on by its Latch button. The
+// page keeps repeating its press exactly as for a held button, so the
+// server's dead-man still opens it if this page goes away.
+const latched = {};
+const latchButtons = [];
 
 function valveLabel(name) {
   const keys = {
@@ -164,7 +180,11 @@ function send(port, on) {
         showError(t('relays_relay_n').replace('{n}', port + 1) + ': ' + msg);
         buttons[port].classList.add('failed');
         // A refused press won't succeed by repeating it - stop.
-        if (on) stopRepeat(port);
+        if (on) {
+          stopRepeat(port);
+          if (latched[port]) buttons[port].classList.remove('pressed');
+          setLatched(port, false);
+        }
       } else if (on) {
         buttons[port].classList.remove('failed');
       }
@@ -183,6 +203,43 @@ function stopRepeat(port) {
   }
 }
 
+function setLatched(port, on) {
+  if (on) latched[port] = true; else delete latched[port];
+  buttons[port].classList.toggle('latched', on);
+  latchButtons[port].classList.toggle('active', on);
+}
+
+// toggleLatch is the Latch button: it closes the relay and keeps it
+// closed (repeating the press like a held button), or opens a latched
+// relay.
+function toggleLatch(port) {
+  if (latched[port]) {
+    unlatch(port);
+    return;
+  }
+  if (!manualModeEnabled) return;
+  showError('');
+  press(port);
+  if (held[port]) setLatched(port, true);
+}
+
+function unlatch(port) {
+  setLatched(port, false);
+  stopRepeat(port);
+  buttons[port].classList.remove('pressed');
+  send(port, false);
+}
+
+// pointerDown handles a touch or mouse press on a relay button: it
+// opens a latched relay, and otherwise starts an ordinary hold.
+function pointerDown(port) {
+  if (latched[port]) {
+    unlatch(port);
+    return;
+  }
+  press(port);
+}
+
 function press(port) {
   if (held[port] || !manualModeEnabled) return;
   showError('');
@@ -191,15 +248,22 @@ function press(port) {
   held[port] = setInterval(() => send(port, true), REPEAT_MS);
 }
 
+// release handles the touch or mouse button lifting. A latched relay
+// stays on; only the next press opens it.
 function release(port) {
+  if (latched[port]) return;  // keeps its 'pressed' look while latched
   const wasHeld = !!held[port];
   stopRepeat(port);
   buttons[port].classList.remove('pressed');
   if (wasHeld) send(port, false);
 }
 
+// releaseAll opens every held and latched relay.
 function releaseAll() {
-  for (const port of Object.keys(held)) release(Number(port));
+  for (const port of Object.keys(held)) {
+    setLatched(Number(port), false);
+    release(Number(port));
+  }
 }
 
 function buildGrid() {
@@ -222,15 +286,27 @@ function buildGrid() {
       if (btn.disabled || e.button > 0) return;
       e.preventDefault();
       btn.setPointerCapture(e.pointerId);
-      press(port);
+      pointerDown(port);
     });
     btn.addEventListener('pointerup', () => release(port));
     btn.addEventListener('pointercancel', () => release(port));
     btn.addEventListener('lostpointercapture', () => release(port));
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    grid.appendChild(btn);
+    const latch = document.createElement('button');
+    latch.type = 'button';
+    latch.className = 'latchbtn';
+    latch.disabled = true;
+    latch.textContent = t('relays_latch');
+    latch.addEventListener('click', () => toggleLatch(port));
+
+    const cell = document.createElement('div');
+    cell.className = 'relay-cell';
+    cell.appendChild(btn);
+    cell.appendChild(latch);
+    grid.appendChild(cell);
     buttons.push(btn);
+    latchButtons.push(latch);
   }
 }
 
@@ -247,6 +323,7 @@ function updateModeUI() {
   pill.style.background = manualModeEnabled ? 'var(--warn)' : '#26323b';
   pill.style.color = manualModeEnabled ? '#2a1e00' : 'var(--text)';
   for (const btn of buttons) btn.disabled = !manualModeEnabled;
+  for (const btn of latchButtons) btn.disabled = !manualModeEnabled;
   if (!manualModeEnabled) releaseAll();
 }
 
