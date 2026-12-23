@@ -170,8 +170,10 @@ type RelayChannelConfig struct {
 const RelayChannelCount = 12
 
 // RelayPortCount is the number of relay outputs on the MCP23017
-// expander (ports 0-15) - more than RelayChannelCount, so some are
-// spare. The relay test page can drive every one of them.
+// expander (ports 0-15, port = relay number - 1; see relayLine in
+// gpiochip.go for the chip line each is wired to) - more than
+// RelayChannelCount, so some are spare. The relay test page can drive
+// every one of them.
 const RelayPortCount = 16
 
 // Default GPIO chips, by kernel label (see gpiochipinfo.go): the CM5's

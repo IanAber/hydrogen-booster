@@ -66,9 +66,11 @@ func TestRelayModuleOpenLinesRequestsEveryPort(t *testing.T) {
 	if len(openedOffsets) != RelayPortCount {
 		t.Fatalf("openedOffsets = %v, want all %d ports", openedOffsets, RelayPortCount)
 	}
+	// Relays 1-8 are GPA7..GPA0, relays 9-16 are GPB7..GPB0.
+	want := []int{7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8}
 	for i, off := range openedOffsets {
-		if off != i {
-			t.Fatalf("openedOffsets = %v, want 0..%d in order", openedOffsets, RelayPortCount-1)
+		if off != want[i] {
+			t.Fatalf("openedOffsets = %v, want %v", openedOffsets, want)
 		}
 	}
 

@@ -276,7 +276,9 @@ function buildGrid() {
     btn.innerHTML = '<span class="lamp"></span><span class="num"></span>' +
       '<span class="port"></span><span class="assigned spare"></span>';
     btn.querySelector('.num').textContent = t('relays_relay_n').replace('{n}', port + 1);
-    btn.querySelector('.port').textContent = t('relays_port_n').replace('{n}', port);
+    // Relays 1-8 are GPA7..GPA0, relays 9-16 GPB7..GPB0 (relayLine in gpiochip.go).
+    const pin = port < 8 ? 'GPA' + (7 - port) : 'GPB' + (15 - port);
+    btn.querySelector('.port').textContent = t('relays_port_n').replace('{n}', port) + ' · ' + pin;
     btn.querySelector('.assigned').textContent = t('relays_spare');
 
     // Pointer capture keeps the press tied to this pointer until it

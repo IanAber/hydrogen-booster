@@ -112,15 +112,27 @@ func (m *RelayModule) currentSignature() string {
 	return m.openSig
 }
 
+// relayLine maps a relay port (relay number - 1, as used in the config
+// and on the relay test page) to the MCP23017 line driving it. The relay
+// board wires each bank in reverse: relays 1-8 are GPA7..GPA0 (lines
+// 7..0) and relays 9-16 are GPB7..GPB0 (lines 15..8).
+func relayLine(port int) int {
+	if port < 8 {
+		return 7 - port
+	}
+	return 23 - port
+}
+
 func (m *RelayModule) openLines(cfg RelayModuleConfig) error {
 	// Request every one of the expander's ports, not just the assigned
 	// ones, so the relay test page (see RelayTestSet in relaytest.go) can
 	// drive a spare relay too. Each line's index in the request is its
-	// port number. Every line starts low (relays off), so an unwired or
+	// port number (relay number - 1); relayLine gives the chip line it's
+	// wired to. Every line starts low (relays off), so an unwired or
 	// unassigned port is left exactly as it was before.
 	offsets := make([]int, RelayPortCount)
 	for i := range offsets {
-		offsets[i] = i
+		offsets[i] = relayLine(i)
 	}
 	idx := map[RelayOutput]int{}
 	for _, ch := range cfg.Channels {
