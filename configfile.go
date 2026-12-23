@@ -31,7 +31,24 @@ func LoadConfigFile(path string, base Config) (cfg Config, ok bool, err error) {
 	if err != nil {
 		return base, false, fmt.Errorf("validating %s: %w", path, err)
 	}
+	migrateGpioChipPaths(&merged)
 	return merged, true, nil
+}
+
+// migrateGpioChipPaths swaps the device paths older builds used as
+// default GPIO chips for the chips' labels, because the /dev/gpiochipN
+// numbers changed between kernel versions (see gpiochipinfo.go). Any
+// other path is left alone, as a deliberate choice. It takes effect
+// in memory at load, and in the file the next time the config is saved.
+func migrateGpioChipPaths(cfg *Config) {
+	migrate := func(chip *string, oldPath, label string) {
+		if *chip == oldPath {
+			*chip = label
+		}
+	}
+	migrate(&cfg.RelayModule.Chip, "/dev/gpiochip16", RelayChipLabel)
+	migrate(&cfg.DigitalInputModule.Chip, "/dev/gpiochip0", SocGpioChipLabel)
+	migrate(&cfg.LedModule.Chip, "/dev/gpiochip0", SocGpioChipLabel)
 }
 
 // SaveConfigFile writes the editable portion of cfg (see ConfigDTO) to

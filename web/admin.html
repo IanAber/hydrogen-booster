@@ -43,6 +43,8 @@
   .card .hint { font-size: 12px; color: var(--muted); margin: 0 0 14px; }
   .field { margin-bottom: 12px; }
   .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
+  .gpio-chip-list { margin-top: -4px; }
+  .gpio-chip-list code { color: var(--text); }
   .field .unit { color: var(--muted); font-size: 12px; margin-left: 6px; }
   input[type=number] {
     width: 100%; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--border);
@@ -404,8 +406,9 @@
     <p class="hint" data-i18n="admin_relay_outputs_hint">Each row maps a valve to one port...</p>
     <div class="field" style="max-width:280px;">
       <label data-i18n="admin_gpio_chip_device">GPIO chip device</label>
-      <input type="text" id="relayChip" placeholder="/dev/gpiochip16">
+      <input type="text" id="relayChip" placeholder="mcp23017" list="gpioChipLabels">
     </div>
+    <div class="gpio-chip-list hint"></div>
 
     <label style="display:flex; align-items:center; gap:10px; margin:16px 0; padding:12px; background:var(--panel2); border-radius:8px; cursor:pointer;">
       <input type="checkbox" id="relayLive" style="width:auto; height:18px; accent-color:var(--accent);">
@@ -429,8 +432,9 @@
     <p class="hint" data-i18n="admin_digital_inputs_hint">Each row maps a logical feedback signal to one line on the SoC's GPIO controller - a different chip than the relay outputs above. Only lines 2, 3, 5, 6, 7, 12 and 13 are wired out on this board.</p>
     <div class="field" style="max-width:280px;">
       <label data-i18n="admin_gpio_chip_device">GPIO chip device</label>
-      <input type="text" id="digitalChip" placeholder="/dev/gpiochip0">
+      <input type="text" id="digitalChip" placeholder="pinctrl-rp1" list="gpioChipLabels">
     </div>
+    <div class="gpio-chip-list hint"></div>
 
     <label style="display:flex; align-items:center; gap:10px; margin:16px 0; padding:12px; background:var(--panel2); border-radius:8px; cursor:pointer;">
       <input type="checkbox" id="digitalLive" style="width:auto; height:18px; accent-color:var(--accent);">
@@ -455,8 +459,9 @@
     <p class="hint" data-i18n="admin_leds_hint">Pick the digital output each indicator LED is wired to. Each LED needs its own output.</p>
     <div class="field" style="max-width:280px;">
       <label data-i18n="admin_gpio_chip_device">GPIO chip device</label>
-      <input type="text" id="ledChip" placeholder="/dev/gpiochip0">
+      <input type="text" id="ledChip" placeholder="pinctrl-rp1" list="gpioChipLabels">
     </div>
+    <div class="gpio-chip-list hint"></div>
 
     <label style="display:flex; align-items:center; gap:10px; margin:16px 0; padding:12px; background:var(--panel2); border-radius:8px; cursor:pointer;">
       <input type="checkbox" id="ledLive" style="width:auto; height:18px; accent-color:var(--accent);">
@@ -1836,9 +1841,53 @@ async function fetchRecords() {
   }
 }
 
+// loadGpioChips lists the GPIO chips the board actually has (label,
+// device, line count) under each chip field, and offers their labels
+// as suggestions - the chip fields take a label, since the
+// /dev/gpiochipN numbers change between kernel versions.
+async function loadGpioChips() {
+  let text = '';
+  let chips = [];
+  try {
+    const res = await fetch('/api/gpio/chips');
+    const d = await res.json();
+    chips = d.chips || [];
+    if (d.error) {
+      text = t('admin_gpio_chips_unavailable') + ' ' + d.error;
+    } else if (!chips.length) {
+      text = t('admin_gpio_chips_none');
+    }
+  } catch (e) {
+    text = t('admin_gpio_chips_unavailable') + ' ' + e;
+  }
+
+  const list = document.getElementById('gpioChipLabels');
+  list.innerHTML = '';
+  for (const c of chips) {
+    const opt = document.createElement('option');
+    opt.value = c.label;
+    opt.label = c.path + ' (' + c.lines + ')';
+    list.appendChild(opt);
+  }
+
+  document.querySelectorAll('.gpio-chip-list').forEach(el => {
+    el.innerHTML = '';
+    if (text) { el.textContent = text; return; }
+    el.appendChild(document.createTextNode(t('admin_gpio_chips_found') + ' '));
+    chips.forEach((c, i) => {
+      if (i) el.appendChild(document.createTextNode(', '));
+      const code = document.createElement('code');
+      code.textContent = c.label;
+      el.appendChild(code);
+      el.appendChild(document.createTextNode(' (' + c.name + ', ' + c.lines + ')'));
+    });
+  });
+}
+
 initI18n().then(() => {
   document.title = t('admin_page_title');
   load();
+  loadGpioChips();
   loadCodes();
   setInterval(pollCanStatus, 700);
   pollCanStatus();
@@ -1850,6 +1899,8 @@ initI18n().then(() => {
   pollFlowStatus();
 });
 </script>
+
+<datalist id="gpioChipLabels"></datalist>
 
 </body>
 </html>

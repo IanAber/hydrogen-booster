@@ -32,6 +32,18 @@ Change `MAJOR`/`MINOR` by editing `VERSION` by hand. The next commit
 then bumps `PATCH` from whatever you set, so set `PATCH` one below the
 number you want.
 
+## GPIO chips
+
+The relay expander, digital inputs and LED outputs each name their GPIO
+chip by its kernel **label** - `mcp23017` for the relay expander,
+`pinctrl-rp1` for the CM5's own GPIO - not by `/dev/gpiochipN`, because
+those numbers changed between kernel versions. The admin screen lists the
+chips found on the board under each chip field. A value starting with `/`
+is still taken as a device path. A config saved by an older build with
+the old default paths (`/dev/gpiochip16`, `/dev/gpiochip0`) is switched
+to the labels when it loads. If a chip can't be found, the journal line
+lists every chip on the board with its label.
+
 ## How the control logic maps to your description
 
 - **`stage.go`** implements one reciprocating hydraulic ram (used once for
@@ -67,7 +79,7 @@ number you want.
 
 - **Status LEDs** (`ledmodule.go`, `Controller.tickLeds`): four indicator
   LEDs on the board's digital output connectors (Output 0-7 = GPIO17, 19,
-  20, 21, 22, 23, 24, 26 on gpiochip0). H2 Inlet Active, 350Bar Active and
+  20, 21, 22, 23, 24, 26 on the CM5's own GPIO, chip `pinctrl-rp1`). H2 Inlet Active, 350Bar Active and
   700Bar Active follow their solenoids; Vent Active is lit through the
   post-fill vent and flashes at 1 Hz through the final vent. Each LED's output is picked on the admin screen, and a save
   that puts two LEDs on the same output is refused.

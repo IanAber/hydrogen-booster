@@ -24,12 +24,13 @@ type linuxGpioLines struct {
 }
 
 // OpenGpioLines requests offsets (MCP23017 port numbers, 0-15) on the
-// gpiochip character device at chipPath as outputs, initially all low
+// GPIO chip named by chip (a label or device path - see openGpioChip) as
+// outputs, initially all low
 // (relays off - the safe default), and returns a handle for
 // reading/writing them as a group. It's the real hardware driver behind
 // RelayModule (see gpiochip.go), called only once live data is switched
 // on for at least one relay channel from the admin screen.
-func OpenGpioLines(chipPath string, offsets []int, consumer string) (GpioLines, error) {
+func OpenGpioLines(chip string, offsets []int, consumer string) (GpioLines, error) {
 	if len(offsets) == 0 {
 		return nil, fmt.Errorf("no GPIO lines to request")
 	}
@@ -37,9 +38,9 @@ func OpenGpioLines(chipPath string, offsets []int, consumer string) (GpioLines, 
 		return nil, fmt.Errorf("too many GPIO lines requested (%d > %d)", len(offsets), gpioV2LinesMax)
 	}
 
-	chipFd, err := syscall.Open(chipPath, syscall.O_RDWR|syscall.O_CLOEXEC, 0)
+	chipFd, chipPath, err := openGpioChip(chip)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", chipPath, err)
+		return nil, err
 	}
 	defer syscall.Close(chipFd)
 

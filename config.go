@@ -174,10 +174,18 @@ const RelayChannelCount = 12
 // spare. The relay test page can drive every one of them.
 const RelayPortCount = 16
 
+// Default GPIO chips, by kernel label (see gpiochipinfo.go): the CM5's
+// own GPIO controller (RP1), which carries the digital inputs and LED
+// outputs, and the MCP23017 relay expander.
+const (
+	SocGpioChipLabel = "pinctrl-rp1"
+	RelayChipLabel   = "mcp23017"
+)
+
 // RelayModuleConfig configures the MCP23017 relay outputs, addressed via
-// the kernel gpiochip character device (e.g. /dev/gpiochip16).
+// the kernel gpiochip character device.
 type RelayModuleConfig struct {
-	Chip string // gpiochip device path, e.g. "/dev/gpiochip16"
+	Chip string // GPIO chip label, e.g. "mcp23017", or a device path - see gpiochipinfo.go
 	// LiveEnabled selects the destination for every assigned channel,
 	// mirroring CanModuleConfig.LiveEnabled: true drives the real GPIO
 	// expander; false leaves relay state in the in-memory simulator
@@ -214,9 +222,9 @@ const DigitalInputChannelCount = 8
 // (hydraulic oil level, motor-powered confirmation, hydrogen detector
 // alarm, nozzle sensors, motor over-current contacts), addressed via the
 // kernel gpiochip character device on a different chip than the relay
-// outputs (e.g. /dev/gpiochip0 vs. the relays' /dev/gpiochip16).
+// outputs ("pinctrl-rp1" vs. the relays' "mcp23017").
 type DigitalInputModuleConfig struct {
-	Chip string // gpiochip device path, e.g. "/dev/gpiochip0"
+	Chip string // GPIO chip label, e.g. "pinctrl-rp1", or a device path - see gpiochipinfo.go
 	// LiveEnabled selects the data source for every assigned channel:
 	// true reads the real GPIO line; false serves an editable simulated
 	// value instead. Starts false so nothing is read from real hardware
@@ -369,7 +377,7 @@ type LedChannelConfig struct {
 // LedModuleConfig configures the status LEDs on the SoC's digital output
 // lines (see LedModule). Leds is indexed by LedOutput.
 type LedModuleConfig struct {
-	Chip        string // gpiochip device path, e.g. "/dev/gpiochip0"
+	Chip        string // GPIO chip label, e.g. "pinctrl-rp1", or a device path - see gpiochipinfo.go
 	LiveEnabled bool   // false = LED state only in the simulator, nothing touches real lines
 	Leds        [LedCount]LedChannelConfig
 }
@@ -543,7 +551,7 @@ func DefaultConfig() Config {
 		// are placeholders (0-4, in valve declaration order) - confirm
 		// each against the real wiring before enabling live data.
 		RelayModule: RelayModuleConfig{
-			Chip:        "/dev/gpiochip16",
+			Chip:        RelayChipLabel,
 			LiveEnabled: false,
 			Channels: [RelayChannelCount]RelayChannelConfig{
 				{Enabled: true, Assigned: Valve1A, Port: 0},
@@ -561,12 +569,12 @@ func DefaultConfig() Config {
 			},
 		},
 		// Digital feedback inputs on the SoC's own GPIO controller
-		// (gpiochip0) - a different chip than the relay outputs above.
+		// (pinctrl-rp1) - a different chip than the relay outputs above.
 		// Port choices below are placeholders from the allowed set
 		// (validDigitalInputPorts, liveconfig.go); confirm each against
 		// the real wiring before enabling live data.
 		DigitalInputModule: DigitalInputModuleConfig{
-			Chip:        "/dev/gpiochip0",
+			Chip:        SocGpioChipLabel,
 			LiveEnabled: false,
 			Channels: [DigitalInputChannelCount]DigitalInputChannelConfig{
 				{Enabled: true, Assigned: HydraulicOilLevel, Port: 2},
@@ -586,7 +594,7 @@ func DefaultConfig() Config {
 		// GPIO17/19/20/21). Starts in simulation until the wiring is
 		// confirmed from the admin screen.
 		LedModule: LedModuleConfig{
-			Chip:        "/dev/gpiochip0",
+			Chip:        SocGpioChipLabel,
 			LiveEnabled: false,
 			Leds: [LedCount]LedChannelConfig{
 				LedH2Inlet:    {Enabled: true, Port: 17},

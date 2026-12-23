@@ -108,6 +108,7 @@ func (w *WebServer) ListenAndServe() error {
 	mux.HandleFunc("/api/temp/status", w.requireAuth(w.handleTempStatus))
 	mux.HandleFunc("/api/temp/sim", w.requireAuth(w.handleTempSim))
 	mux.HandleFunc("/api/digital/status", w.requireAuth(w.handleDigitalStatus))
+	mux.HandleFunc("/api/gpio/chips", w.requireAuth(w.handleGpioChips))
 	mux.HandleFunc("/api/digital/sim", w.requireAuth(w.handleDigitalSim))
 	mux.HandleFunc("/api/flow/status", w.requireAuth(w.handleFlowStatus))
 	mux.HandleFunc("/api/flow/reset", w.requireAuth(w.handleFlowReset))
@@ -241,6 +242,29 @@ func (w *WebServer) handleManualPump(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rw.WriteHeader(http.StatusOK)
+}
+
+// handleGpioChips lists the GPIO chips found on the system, for the
+// admin screen's chip fields - see gpiochipinfo.go. A listing failure
+// (e.g. not running on Linux) is reported in "error" rather than as an
+// HTTP error, so the page can show it alongside the fields.
+func (w *WebServer) handleGpioChips(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(rw, "GET required", http.StatusMethodNotAllowed)
+		return
+	}
+	resp := struct {
+		Chips []GpioChipInfo `json:"chips"`
+		Error string         `json:"error,omitempty"`
+	}{Chips: []GpioChipInfo{}}
+	chips, err := ListGpioChips()
+	if err != nil {
+		resp.Error = err.Error()
+	} else if chips != nil {
+		resp.Chips = chips
+	}
+	rw.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(rw).Encode(resp)
 }
 
 // handleVersion reports this build's version number - see version.go.

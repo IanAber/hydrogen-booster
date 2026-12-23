@@ -23,13 +23,14 @@ type linuxDigitalInputLines struct {
 	n  int
 }
 
-// OpenDigitalInputLines requests offsets (gpiochip0 line numbers) on the
-// gpiochip character device at chipPath as inputs, and returns a handle
+// OpenDigitalInputLines requests offsets (SoC GPIO line numbers) on the
+// GPIO chip named by chip (a label or device path - see openGpioChip) as
+// inputs, and returns a handle
 // for reading them as a group. It's the real hardware driver behind
 // DigitalInputModule (see gpioinput.go), called only once live data is
 // switched on for at least one digital input channel from the admin
 // screen.
-func OpenDigitalInputLines(chipPath string, offsets []int, consumer string) (DigitalInputLines, error) {
+func OpenDigitalInputLines(chip string, offsets []int, consumer string) (DigitalInputLines, error) {
 	if len(offsets) == 0 {
 		return nil, fmt.Errorf("no GPIO lines to request")
 	}
@@ -37,9 +38,9 @@ func OpenDigitalInputLines(chipPath string, offsets []int, consumer string) (Dig
 		return nil, fmt.Errorf("too many GPIO lines requested (%d > %d)", len(offsets), gpioV2LinesMax)
 	}
 
-	chipFd, err := syscall.Open(chipPath, syscall.O_RDWR|syscall.O_CLOEXEC, 0)
+	chipFd, chipPath, err := openGpioChip(chip)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", chipPath, err)
+		return nil, err
 	}
 	defer syscall.Close(chipFd)
 

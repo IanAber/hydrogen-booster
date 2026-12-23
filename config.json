@@ -80,7 +80,7 @@
     ]
   },
   "relayModule": {
-    "chip": "/dev/gpiochip16",
+    "chip": "mcp23017",
     "liveEnabled": false,
     "channels": [
       {"enabled": true, "assigned": "Valve1A(dir)", "port": 0},
@@ -95,7 +95,7 @@
     ]
   },
   "digitalInputModule": {
-    "chip": "/dev/gpiochip0",
+    "chip": "pinctrl-rp1",
     "liveEnabled": false,
     "channels": [
       {"enabled": true, "assigned": "HydraulicOilLevel", "port": 2},
