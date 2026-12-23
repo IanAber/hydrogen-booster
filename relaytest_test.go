@@ -159,9 +159,9 @@ func TestRelayTestLeavingManualModeReleasesHeld(t *testing.T) {
 	if on, _ := cio.RelayPortState(spare); on {
 		t.Error("spare port should open when manual mode is turned off")
 	}
-	// The relief valve's safe default (energised = open) still wins.
-	if on, _ := c.io.RelayState(Valve1B); !on {
-		t.Error("Valve1B should be left open by SetManualMode's safe defaults")
+	// The pumps are off, so the relief solenoid stays de-energised.
+	if on, _ := c.io.RelayState(Valve1B); on {
+		t.Error("Valve1B should be de-energised with the pumps off")
 	}
 }
 
@@ -202,5 +202,25 @@ func TestRelayTestPortOutOfRange(t *testing.T) {
 		if err := c.RelayTestSet(port, true); err == nil {
 			t.Errorf("port %d should be refused", port)
 		}
+	}
+}
+
+func TestRelayTestReliefNeedsPump(t *testing.T) {
+	c, _ := newRelayTestController(t)
+	if err := c.SetManualMode(true); err != nil {
+		t.Fatal(err)
+	}
+	relief := portOf(t, c, Valve1B)
+	if err := c.RelayTestSet(relief, true); err == nil {
+		t.Error("pressing a relief valve with its pump off should be refused")
+	}
+	if err := c.ManualSetPump(1, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RelayTestSet(relief, true); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := c.io.RelayState(Valve1B); !on {
+		t.Error("Valve1B should energise while Pump1 runs")
 	}
 }

@@ -81,7 +81,9 @@ type Status struct {
 // from the admin web screen) without restarting.
 type Controller struct {
 	live *LiveConfig
-	io   IO
+	io   IO // the hardware behind reliefGateIO - see NewController
+	raw  IO // the hardware itself; type-assert optional capabilities on this
+	gate *reliefGateIO
 
 	stages *Stages
 
@@ -218,9 +220,12 @@ func (c *Controller) SetValidCodes(v *ValidCodes) {
 }
 
 func NewController(live *LiveConfig, io IO) *Controller {
-	c := &Controller{live: live, io: io, phase: PhaseIdle}
+	// Every relay command goes through the relief gate, so a stage's
+	// relief solenoid is only energised while its pump runs.
+	gate := newReliefGateIO(live, io)
+	c := &Controller{live: live, io: gate, raw: io, gate: gate, phase: PhaseIdle}
 	c.runVentPulseTrain = func(gen uint64) { go c.runVentPulses(gen) }
-	c.stages = NewStages(live, io)
+	c.stages = NewStages(live, gate)
 
 	// The two circuits always reverse together (see Stages' doc
 	// comment for the barrier that guarantees this) - a single log line
@@ -589,7 +594,7 @@ func (c *Controller) raiseFaultKey(key string, m Message) {
 		c.stages.Stop()
 		c.closeHydrogenValves()
 		_ = c.io.SetRelay(VentValve, false)
-		setIORunning(c.io, false)
+		setIORunning(c.raw, false)
 		_ = c.io.SetRelay(Pump1, false)
 		_ = c.io.SetRelay(Pump2, false)
 		mass := c.deliveredMassKg()
@@ -710,16 +715,18 @@ func (c *Controller) Start(job JobRequest) error {
 	// one is configured and active (see FlowMeterIO in io.go). A no-op
 	// when absent/inactive - deliveredMassKg() falls back to the tank
 	// estimate above in that case anyway.
-	if fm, ok := c.io.(FlowMeterIO); ok {
+	if fm, ok := c.raw.(FlowMeterIO); ok {
 		_ = fm.ResetFlowTotal()
 	}
 	c.phase = PhaseFilling
 	c.openHydrogenValves(job.Nozzle)
-	setIORunning(c.io, true)
+	setIORunning(c.raw, true)
+	// Start homing first so the relief valves are already requested
+	// open: reliefGateIO then energises each one as its pump starts,
+	// rather than the pumps briefly running against closed reliefs.
+	c.stages.Start()
 	_ = c.io.SetRelay(Pump1, true)
 	_ = c.io.SetRelay(Pump2, true)
-
-	c.stages.Start()
 	log.Printf("Job started: target %.1f bar, %.3f kg, %d bar nozzle, %s",
 		job.TargetPressureBar, job.TargetMassKg, job.Nozzle, describeCustomer(customer, codeEntered))
 	return nil
@@ -842,7 +849,7 @@ func (c *Controller) Stop() {
 	c.stages.Stop()
 	c.closeHydrogenValves()
 	_ = c.io.SetRelay(VentValve, false)
-	setIORunning(c.io, false)
+	setIORunning(c.raw, false)
 	_ = c.io.SetRelay(Pump1, false)
 	_ = c.io.SetRelay(Pump2, false)
 	// deliveredMassKg locks internally, so this must happen before the
@@ -938,10 +945,12 @@ func (c *Controller) ManualMode() bool {
 // stuck ram clear by hand.
 //
 // Both entering and leaving manual mode drive every manually-controlled
-// output to its safe default - relief valves B/D open, direction valves
-// A/C off, both pumps off - the same state Stages.Start's homing step
-// uses, so the system is always in a known state when manual control
-// starts or hands back to automatic.
+// output to its safe default - relief valves B/D requested open,
+// direction valves A/C off, both pumps off - the same state
+// Stages.Start's homing step uses, so the system is always in a known
+// state when manual control starts or hands back to automatic. With the
+// pumps off, reliefGateIO keeps the relief solenoids de-energised; the
+// "open" request takes effect when a pump is started.
 func (c *Controller) SetManualMode(enable bool) error {
 	c.mu.Lock()
 	if enable && isActive(c.phase) {
@@ -1111,7 +1120,7 @@ func (c *Controller) tickManualJog(now time.Time) {
 // on purpose, so a disconnected/misconfigured meter degrades to the
 // existing estimate rather than reporting zero or stale data.
 func (c *Controller) deliveredMassKg() float64 {
-	if fm, ok := c.io.(FlowMeterIO); ok {
+	if fm, ok := c.raw.(FlowMeterIO); ok {
 		if v, err := fm.ReadFlowTotalKg(); err == nil {
 			return v
 		}
@@ -1172,7 +1181,7 @@ func (c *Controller) superviseJob() {
 
 	c.stages.Stop()
 	c.closeHydrogenValves()
-	setIORunning(c.io, false)
+	setIORunning(c.raw, false)
 	_ = c.io.SetRelay(Pump1, false)
 	_ = c.io.SetRelay(Pump2, false)
 	c.mu.Lock()
@@ -1460,7 +1469,7 @@ func (c *Controller) tickVent(now time.Time) {
 // vent LED is lit for the whole post-fill vent cycle, not just the open
 // pulses, and flashes at 1 Hz (50% duty) throughout the final vent.
 func (c *Controller) tickLeds(now time.Time) {
-	leds, ok := c.io.(LedIO)
+	leds, ok := c.raw.(LedIO)
 	if !ok {
 		return
 	}
@@ -1529,7 +1538,7 @@ func (c *Controller) Diagnostics() Diagnostics {
 		on, err := c.io.RelayState(r)
 		d.Valves = append(d.Valves, ValveStatus{Name: r.String(), On: on, Ok: err == nil})
 	}
-	if leds, ok := c.io.(LedIO); ok {
+	if leds, ok := c.raw.(LedIO); ok {
 		for _, l := range allLeds {
 			on, err := leds.LedState(l)
 			d.Valves = append(d.Valves, ValveStatus{Name: l.String(), On: on, Ok: err == nil})

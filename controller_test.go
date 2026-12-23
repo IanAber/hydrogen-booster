@@ -848,8 +848,10 @@ func TestSetManualModeDefaultsRelaysSafe(t *testing.T) {
 		relay RelayOutput
 		want  bool
 	}{
-		{Valve1A, false}, {Valve1B, true},
-		{Valve2A, false}, {Valve2B, true},
+		// Relief solenoids are de-energised because the pumps are off
+		// (see reliefGateIO); SetManualMode still asks for them open.
+		{Valve1A, false}, {Valve1B, false},
+		{Valve2A, false}, {Valve2B, false},
 		{Pump1, false}, {Pump2, false},
 	}
 	for _, chk := range checks {
@@ -929,6 +931,7 @@ func TestManualJogSameDirectionClosesReliefImmediately(t *testing.T) {
 	defer io.Close()
 	c := NewController(live, io)
 	_ = c.SetManualMode(true)
+	startPumps(t, c)
 
 	if err := c.ManualJog(2, false, true); err != nil {
 		t.Fatal(err)
@@ -952,6 +955,7 @@ func TestManualJogReleaseReopensRelief(t *testing.T) {
 	defer io.Close()
 	c := NewController(live, io)
 	_ = c.SetManualMode(true)
+	startPumps(t, c)
 
 	if err := c.ManualJog(2, false, true); err != nil {
 		t.Fatal(err)
@@ -980,6 +984,7 @@ func TestManualJogDirectionChangeKeepsReliefOpenUntilReverseDelay(t *testing.T) 
 	defer io.Close()
 	c := NewController(live, io)
 	_ = c.SetManualMode(true)
+	startPumps(t, c)
 	reverseDelay := live.Snapshot().Stage1.ReverseDelay
 
 	t0 := time.Now()
@@ -1015,6 +1020,7 @@ func TestManualJogReleaseBeforeReverseDelayCancelsPendingClose(t *testing.T) {
 	defer io.Close()
 	c := NewController(live, io)
 	_ = c.SetManualMode(true)
+	startPumps(t, c)
 	reverseDelay := live.Snapshot().Stage1.ReverseDelay
 
 	t0 := time.Now()
@@ -1056,8 +1062,21 @@ func TestSetManualModeClearsPendingReverseDelay(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The pumps are off now, so the relief solenoid is de-energised
+	// whatever is asked; check what the controller asks for instead.
 	c.tickManualJog(t0.Add(reverseDelay + time.Millisecond))
-	if relief, _ := io.RelayState(Valve1B); !relief {
-		t.Error("Valve1B should remain open - SetManualMode's safe default, not re-closed by a stale pending reversal")
+	if !c.gate.reliefWant[Valve1B] {
+		t.Error("Valve1B should remain requested open - SetManualMode's safe default, not re-closed by a stale pending reversal")
+	}
+}
+
+// startPumps turns both pumps on from manual mode, so the relief
+// solenoids follow what the controller asks for (see reliefGateIO).
+func startPumps(t *testing.T, c *Controller) {
+	t.Helper()
+	for stage := 1; stage <= 2; stage++ {
+		if err := c.ManualSetPump(stage, true); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

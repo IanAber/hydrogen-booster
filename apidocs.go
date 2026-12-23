@@ -69,7 +69,7 @@ var apiDocs = []apiEndpointDoc{
 	},
 	{
 		Method: "POST", Path: "/api/manual/enable", Auth: authStaff,
-		Summary: "Enable or disable manual piston control. Enabling is refused while a job is running; both enabling and disabling return every manually-controlled output to its safe default (relief valves B/D open, direction valves A/C off, pumps off).",
+		Summary: "Enable or disable manual piston control. Enabling is refused while a job is running; both enabling and disabling return every manually-controlled output to its safe default (direction valves A/C off, pumps off, relief valves B/D requested open - they only energise while their stage's pump runs).",
 		Request: `{"enable":true}`,
 	},
 	{

@@ -88,6 +88,9 @@ func (c *Controller) relayTestSetAt(port int, on bool, now time.Time) error {
 			return err
 		}
 	}
+	if r, ok := relayAssignedToPort(c.live.Snapshot().RelayModule, port); ok && c.gate.reliefBlocked(r) {
+		return msgErr("relief_needs_pump", map[string]any{"port": port}, "relay port %d is a relief valve, which only energises while its pump is running", port)
+	}
 	if err := c.setRelayPort(port, true); err != nil {
 		return err
 	}
@@ -183,7 +186,7 @@ func (c *Controller) setRelayPort(port int, on bool) error {
 	if r, ok := relayAssignedToPort(c.live.Snapshot().RelayModule, port); ok {
 		return c.io.SetRelay(r, on)
 	}
-	pio, ok := c.io.(RelayPortIO)
+	pio, ok := c.raw.(RelayPortIO)
 	if !ok {
 		return msgErr("relay_port_unavailable", map[string]any{"port": port}, "relay port %d has no valve assigned and can't be driven directly", port)
 	}
@@ -195,7 +198,7 @@ func (c *Controller) relayPortState(port int) (bool, error) {
 	if r, ok := relayAssignedToPort(c.live.Snapshot().RelayModule, port); ok {
 		return c.io.RelayState(r)
 	}
-	pio, ok := c.io.(RelayPortIO)
+	pio, ok := c.raw.(RelayPortIO)
 	if !ok {
 		return false, nil
 	}
