@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -18,6 +19,25 @@ type GpioChipInfo struct {
 	Name  string `json:"name"`  // e.g. "gpiochip0"
 	Label string `json:"label"` // e.g. "pinctrl-rp1"
 	Lines int    `json:"lines"`
+}
+
+// dropGpioChipAliases keeps one entry per physical chip. Raspberry Pi OS
+// adds /dev/gpiochip4 as an alias of /dev/gpiochip0 on some boards; the
+// kernel reports the same unique chip name through either path. The path
+// matching that name is preferred over an alias.
+func dropGpioChipAliases(chips []GpioChipInfo) []GpioChipInfo {
+	var out []GpioChipInfo
+	index := map[string]int{}
+	for _, c := range chips {
+		i, seen := index[c.Name]
+		if !seen {
+			index[c.Name] = len(out)
+			out = append(out, c)
+		} else if filepath.Base(c.Path) == c.Name {
+			out[i] = c
+		}
+	}
+	return out
 }
 
 // isGpioChipPath reports whether a config chip value is a device path

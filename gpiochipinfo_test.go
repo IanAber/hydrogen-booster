@@ -51,6 +51,27 @@ func TestResolveGpioChipAmbiguousLabel(t *testing.T) {
 	}
 }
 
+func TestGpioChipAliasIsNotAmbiguous(t *testing.T) {
+	real := GpioChipInfo{Path: "/dev/gpiochip0", Name: "gpiochip0", Label: "pinctrl-rp1", Lines: 54}
+	alias := real
+	alias.Path = "/dev/gpiochip4"
+	for _, chips := range [][]GpioChipInfo{{real, alias}, {alias, real}} {
+		got := dropGpioChipAliases(chips)
+		if len(got) != 1 {
+			t.Fatalf("chips = %v, want one entry", got)
+		}
+		if path, err := resolveGpioChip("pinctrl-rp1", got); err != nil || path != "/dev/gpiochip0" {
+			t.Errorf("resolve = %q, %v; want /dev/gpiochip0", path, err)
+		}
+	}
+
+	// Two real chips sharing a label stay separate, and so ambiguous.
+	other := GpioChipInfo{Path: "/dev/gpiochip4", Name: "gpiochip4", Label: "pinctrl-rp1", Lines: 54}
+	if _, err := resolveGpioChip("pinctrl-rp1", dropGpioChipAliases([]GpioChipInfo{real, other})); err == nil {
+		t.Error("expected an error when two real chips share the label")
+	}
+}
+
 func TestLoadConfigFileMigratesOldDefaultChipPaths(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.RelayModule.Chip = "/dev/gpiochip16"

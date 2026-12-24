@@ -11,8 +11,9 @@ import (
 	"unsafe"
 )
 
-// ListGpioChips reads the name, label and line count of every
-// /dev/gpiochipN on the system, in chip number order.
+// ListGpioChips reads the name, label and line count of every GPIO chip
+// on the system, in chip number order, listing a chip with several
+// /dev/gpiochipN paths once.
 func ListGpioChips() ([]GpioChipInfo, error) {
 	paths, err := filepath.Glob("/dev/gpiochip*")
 	if err != nil {
@@ -33,7 +34,7 @@ func ListGpioChips() ([]GpioChipInfo, error) {
 			Lines: int(info.Lines),
 		})
 	}
-	return chips, nil
+	return dropGpioChipAliases(chips), nil
 }
 
 func gpioChipNumber(path string) int {
